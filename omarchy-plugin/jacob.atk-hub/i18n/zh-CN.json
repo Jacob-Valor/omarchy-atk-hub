@@ -29,6 +29,8 @@
   "notice.flashingSub": "在 Hub 完成之前请勿拔出",
   "notice.mouseUpdate": "鼠标固件 %1 可用",
   "notice.mouseUpdateSub": "当前版本 %1 · 升级期间请保持鼠标唤醒",
+  "notice.keyboardUpdate": "键盘固件 %1 可用",
+  "notice.keyboardUpdateSub": "当前版本 %1 · 升级期间请勿拔出键盘",
   "btn.updateInHub": "在 Hub 中升级 ↗",
   "btn.openHub": "打开 hub.atk.pro ↗",
   "btn.recheck": "重新检查",

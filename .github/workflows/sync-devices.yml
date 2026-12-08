@@ -1,7 +1,8 @@
 name: sync devices
 
-# Weekly: fetch hub.atk.pro, regenerate the device list, policies and rules,
-# and open a pull request when ATK added or changed devices. sync-devices.py
+# Weekly: fetch hub.atk.pro and ATK's firmware server, regenerate the device
+# list (with each device's newest firmware), policies and rules, and open a pull
+# request when ATK added or changed devices or firmware. sync-devices.py
 # refuses a list that looks broken (a change in the hub's code), which fails
 # this job instead of proposing it.
 on:
@@ -40,5 +41,6 @@ jobs:
             Weekly sync of the ATK device list from hub.atk.pro by `tools/sync-devices.py`:
             `${{ steps.sync.outputs.summary }}`.
 
-            Regenerated: `devices.json`, both WebHID policies and both udev rules.
+            Regenerated: `devices.json` (devices and their newest firmware), both WebHID
+            policies and both udev rules.
             Unit tests passed on the new list. Review the diff, then merge.

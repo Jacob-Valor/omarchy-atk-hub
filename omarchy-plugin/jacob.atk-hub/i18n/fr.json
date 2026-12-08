@@ -29,6 +29,8 @@
   "notice.flashingSub": "Ne le débranchez pas avant la fin dans le hub",
   "notice.mouseUpdate": "Firmware de souris %1 disponible",
   "notice.mouseUpdateSub": "Installé : %1 · gardez la souris active pendant la mise à jour",
+  "notice.keyboardUpdate": "Firmware du clavier %1 disponible",
+  "notice.keyboardUpdateSub": "Installé : %1 · ne débranchez pas le clavier pendant la mise à jour",
   "btn.updateInHub": "Mettre à jour dans le hub ↗",
   "btn.openHub": "Ouvrir hub.atk.pro ↗",
   "btn.recheck": "Revérifier",

@@ -64,6 +64,7 @@ Panel {
 
   readonly property var flashing: devices.find(d => d.state === "bootloader")
   readonly property var outdated: devices.find(d => d.mouseUpdate)
+  readonly property var outdatedKeyboard: devices.find(d => d.firmwareUpdate)
 
   // One banner at most, most urgent first.
   readonly property string notice:
@@ -72,12 +73,13 @@ Panel {
     : access === "denied" ? "denied"
     : flashing ? "flashing"
     : outdated ? "mouseUpdate"
+    : outdatedKeyboard ? "keyboardUpdate"
     : ""
   readonly property bool noticeIsError:
     notice === "probeFailed" || notice === "notSetUp" || notice === "denied"
   // the banner's button, also first in the keyboard cursor's order
   readonly property string noticeAction:
-    notice === "mouseUpdate" ? "update"
+    notice === "mouseUpdate" || notice === "keyboardUpdate" ? "update"
     : notice === "notSetUp" || notice === "denied" ? "setup"
     : ""
 
@@ -187,6 +189,7 @@ Panel {
     case "denied": return strings.t("notice.denied")
     case "flashing": return tr("notice.flashing", flashing.name)
     case "mouseUpdate": return tr("notice.mouseUpdate", outdated.mouseLatestFw)
+    case "keyboardUpdate": return tr("notice.keyboardUpdate", outdatedKeyboard.firmwareLatest)
     }
     return ""
   }
@@ -198,6 +201,7 @@ Panel {
     case "denied": return strings.t("notice.deniedSub")
     case "flashing": return strings.t("notice.flashingSub")
     case "mouseUpdate": return tr("notice.mouseUpdateSub", outdated.mouseFw)
+    case "keyboardUpdate": return tr("notice.keyboardUpdateSub", outdatedKeyboard.firmware)
     }
     return ""
   }
@@ -210,8 +214,7 @@ Panel {
   function deviceSubtitle(d) {
     if (d.state === "bootloader") return strings.t("device.updateMode")
     const parts = [strings.t("kind." + d.kind)]
-    const firmware = d.receiverFw !== "" ? d.receiverFw : d.firmware
-    if (firmware) parts.push(tr("receiver.firmware", firmware))
+    if (d.receiverFw !== "") parts.push(tr("receiver.firmware", d.receiverFw))
     const lines = [parts.join(" · ")]
     // what the mouse reports about itself, when it could be read
     const mouse = []
@@ -231,11 +234,24 @@ Panel {
     return lines.join("\n")
   }
 
-  // The mouse firmware badge: ✓ only when the newest version is known.
+  // The firmware badge of a mouse or keyboard: ✓ only when the newest version
+  // is known, ⬆ when it is newer.
+  function firmware(d) {
+    return d.mouseFw !== ""
+      ? { installed: d.mouseFw, latest: d.mouseLatestFw, update: d.mouseUpdate }
+      : { installed: d.firmware, latest: d.firmwareLatest, update: d.firmwareUpdate }
+  }
+
   function firmwareBadge(d) {
-    if (d.mouseFw === "") return ""
-    if (d.mouseUpdate) return d.mouseFw + " ⬆"
-    return d.mouseLatestFw !== "" ? d.mouseFw + " ✓" : d.mouseFw
+    const fw = firmware(d)
+    if (!fw.installed) return ""
+    if (fw.update) return fw.installed + " ⬆"
+    return fw.latest ? fw.installed + " ✓" : fw.installed
+  }
+
+  function firmwareTone(d) {
+    const fw = firmware(d)
+    return fw.update ? Commons.Color.warning : fw.latest ? Commons.Color.accent : Commons.Color.muted
   }
 
   ShellIpc {
@@ -647,8 +663,7 @@ Panel {
               title: modelData.name
               subtitle: root.deviceSubtitle(modelData)
               badge: root.firmwareBadge(modelData)
-              badgeTone: modelData.mouseUpdate ? Commons.Color.warning
-                : modelData.mouseLatestFw !== "" ? Commons.Color.accent : Commons.Color.muted
+              badgeTone: root.firmwareTone(modelData)
 
               BatteryRow {
                 visible: deviceCard.modelData.battery >= 0

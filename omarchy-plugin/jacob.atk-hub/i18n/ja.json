@@ -29,6 +29,8 @@
   "notice.flashingSub": "Hub の処理が終わるまで抜かないでください",
   "notice.mouseUpdate": "マウスのファームウェア %1 が利用可能です",
   "notice.mouseUpdateSub": "インストール済み %1 · 更新中はマウスを動かしてください",
+  "notice.keyboardUpdate": "キーボードのファームウェア %1 が利用可能です",
+  "notice.keyboardUpdateSub": "インストール済み %1 · 更新中はキーボードを抜かないでください",
   "btn.updateInHub": "Hub でアップデート ↗",
   "btn.openHub": "hub.atk.pro を開く ↗",
   "btn.recheck": "再確認",

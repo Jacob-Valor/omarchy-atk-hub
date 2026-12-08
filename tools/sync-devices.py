@@ -8,7 +8,9 @@ The hub's JavaScript holds one WebHID filter per supported device:
 
 grouped as {meta:{deviceType, solutionProvider}, filters:[...]}. Values are
 often spread from shared objects ({...en, productId:4545}). This script
-downloads every bundle chunk, resolves those objects and writes:
+downloads every bundle chunk, resolves those objects, asks ATK's firmware
+server (as the hub does) for the newest firmware of every device with a
+firmware tag, and writes:
 
   omarchy-plugin/jacob.atk-hub/devices.json        catalog the panel's probe reads
 and in omarchy-plugin/jacob.atk-hub/setup/, which atk-hub-setup installs:
@@ -29,10 +31,12 @@ Usage:
 import argparse
 import bisect
 import collections
+import concurrent.futures
 import json
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -46,6 +50,8 @@ RULE_SHARED = PLUGIN / "setup" / "rules" / "71-atk-hidraw-shared.rules"
 
 HUB = "https://hub.atk.pro/"
 HUB_ORIGINS = ["https://hub.atk.pro", "https://hub.atkgear.com", "https://v3-hub.atk.store"]
+# ATK's firmware server, as the hub asks it: /firmware/<vid>/<pid>/<firmwareMark>
+FIRMWARE_API = "https://api-hub-cloud.atk.pro/firmware"
 ATK_VENDOR = "373b"  # ATK's own vendor ID; other vendors are shared with other brands
 # The hub's 0xFF05 usage-page category (monitors, tablets, glasses, speakers...)
 # uses round placeholder product IDs with no hardware evidence; it is skipped.
@@ -247,6 +253,7 @@ class Bundle:
             "sensor": self.field(custom_body, "sensor", start, value=MEMBER),
             "cid_mid": self.field(custom_body, "mouseCidMid", start),
             "no_show_power": self.field(custom_body, "noShowPower", start) == "!0",
+            "firmware_mark": self.field(custom_body, "firmwareMark", start),
             # keyboards answering VIA raw HID (usage page 0xFF60, usage 0x61)
             "via": usage_page is not None
             and to_int(usage_page) == VIA_USAGE_PAGE
@@ -282,6 +289,7 @@ def build_catalog(sources):
                     "cid_mids": collections.Counter(),
                     "no_show_power": False,
                     "via": False,
+                    "marks": collections.Counter(),
                 },
             )
             for n in f["names"]:
@@ -306,6 +314,8 @@ def build_catalog(sources):
                 d["cid_mids"][f["cid_mid"]] += 1
             d["no_show_power"] |= f["no_show_power"]
             d["via"] |= f["via"]
+            if f["firmware_mark"]:
+                d["marks"][f["firmware_mark"]] += 1
 
     # A boot-mode entry of its own ("ATK Headset (Boot Mode)") that is also some
     # device's bootloader belongs to that device: the probe names it from there.
@@ -337,6 +347,9 @@ def build_catalog(sources):
             device["noShowPower"] = True
         if d["via"] and kind == "keyboard":
             device["via"] = True
+        # the tag the firmware server knows the device by ("a9", "atk68rx")
+        if d["marks"]:
+            device["firmwareMark"] = d["marks"].most_common(1)[0][0]
         devices.append(device)
     known = {d["id"] for d in devices}
     devices += [dict(e, boot=[]) for e in EXTRA if e["id"] not in known]
@@ -381,6 +394,35 @@ def download_bundle(cache):
         queue += [n for n in re.findall(r'"\./([\w.-]+\.js)"', text) if n not in files]
     print(f"hub {version}: {len(files)} files", file=sys.stderr)
     return version, [files[n] for n in sorted(files)]
+
+
+def latest_firmware(dev_id, mark):
+    """The newest firmware version ATK's server lists for a device ("3.01"), or
+    None when it lists none."""
+    vid, pid = (int(part, 16) for part in dev_id.split(":"))
+    reply = json.loads(fetch(f"{FIRMWARE_API}/{vid}/{pid}/{urllib.parse.quote(mark, safe='')}"))
+    data = reply.get("data") if isinstance(reply, dict) else None
+    version = data.get("version") if isinstance(data, dict) else None
+    return str(version) if version else None
+
+
+def add_latest_firmware(devices, previous):
+    """Set latestFw on every device with a firmware tag; the number set. When
+    the server can't be asked about a device, its previous value stays."""
+    before = {d["id"]: d.get("latestFw") for d in previous}
+    marked = [d for d in devices if d.get("firmwareMark")]
+
+    def look_up(d):
+        try:
+            return latest_firmware(d["id"], d["firmwareMark"])
+        except (OSError, ValueError):  # unreachable, HTTP error, not JSON
+            return before.get(d["id"])
+
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        for d, version in zip(marked, pool.map(look_up, marked), strict=True):
+            if version:
+                d["latestFw"] = version
+    return sum(1 for d in devices if d.get("latestFw"))
 
 
 def render_catalog(version, devices):
@@ -500,6 +542,8 @@ def main():
             sys.exit(1)
         old, new = {d["id"] for d in previous}, {d["id"] for d in devices}
         print(f"{len(new - old)} added, {len(old - new)} removed")
+        found = add_latest_firmware(devices, previous)
+        print(f"newest firmware known for {found} devices")
         CATALOG.write_text(render_catalog(version, devices))
 
     outputs = {

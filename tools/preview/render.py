@@ -43,6 +43,7 @@ SHOTS = {
     "empty": ("empty", "", 0, 0),
     "charging": ("charging", "", 2, 0),  # 15%, charging: no notification
     "wired": ("wired", "", 2, 0),  # A9 Ultra on its cable
+    "keyboard-update": ("kbupdate", "keyboardUpdate", 2, 0),
     "probe-broken": ("broken", "probeFailed", 0, 0),
 }
 # Console lines a shot is meant to print.

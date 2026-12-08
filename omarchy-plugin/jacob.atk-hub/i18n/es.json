@@ -29,6 +29,8 @@
   "notice.flashingSub": "No lo desconectes hasta que el hub termine",
   "notice.mouseUpdate": "Firmware del ratón %1 disponible",
   "notice.mouseUpdateSub": "Instalado %1 · mantén el ratón activo durante la actualización",
+  "notice.keyboardUpdate": "Firmware del teclado %1 disponible",
+  "notice.keyboardUpdateSub": "Instalado %1 · no desconectes el teclado durante la actualización",
   "btn.updateInHub": "Actualizar en el hub ↗",
   "btn.openHub": "Abrir hub.atk.pro ↗",
   "btn.recheck": "Comprobar de nuevo",

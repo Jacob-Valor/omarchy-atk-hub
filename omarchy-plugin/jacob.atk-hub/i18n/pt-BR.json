@@ -29,6 +29,8 @@
   "notice.flashingSub": "Não desconecte até o hub terminar",
   "notice.mouseUpdate": "Firmware %1 do mouse disponível",
   "notice.mouseUpdateSub": "Instalado: %1 · mantenha o mouse acordado durante a gravação",
+  "notice.keyboardUpdate": "Firmware do teclado %1 disponível",
+  "notice.keyboardUpdateSub": "Instalado: %1 · não desconecte o teclado durante a gravação",
   "btn.updateInHub": "Atualizar no hub ↗",
   "btn.openHub": "Abrir hub.atk.pro ↗",
   "btn.recheck": "Verificar de novo",

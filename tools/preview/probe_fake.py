@@ -24,9 +24,15 @@ DONGLE = "0003:0000373B:0000101B"
 A9_WIRED = "0003:0000373B:00001119"
 FOREIGN = "0003:0000046D:0000C52B"  # another brand's receiver: must be ignored
 # the keyboard's VIA interface (usage page 0xFF60, usage 0x61), and its answer
-# to the firmware question: V1.05
+# to the firmware question: V2.10, the newest devices.json knows for the ATK68 RX
 VIA_DESCRIPTOR = bytes.fromhex("0660ff0961a1010962150026ff00950875088102c0")
-VIA_FIRMWARE = bytes([0x02, 0x96, 0x00, 0x00, 0x00, 0x01, 0x05]) + bytes(25)
+
+
+def via_firmware(major, minor):
+    return bytes([0x02, 0x96, 0x00, 0x00, 0x00, major, minor]) + bytes(25)
+
+
+VIA_FIRMWARE = via_firmware(0x02, 0x10)
 
 
 def reply(cmd, a, b=0):
@@ -101,6 +107,11 @@ SCENARIOS = {
         {"hidraw3": (KEYBOARD, RW), "hidraw6": (A9_WIRED, RW)},
         mouse("hidraw6", (3, 1), 64, charging=1, wired=True),
     ),
+    # the keyboard on V2.05 while 2.10 is out; the mouse asleep
+    "kbupdate": (
+        {"hidraw3": (KEYBOARD, RW), "hidraw4": (DONGLE, RW)},
+        {**mouse("hidraw4"), ("hidraw3", "via"): via_firmware(0x02, 0x05)},
+    ),
 }
 # scenarios without the udev rule installed
 NOT_SET_UP = {"notsetup"}
@@ -138,7 +149,9 @@ def main(name):
         return replies.get((node, cmd, addr), replies.get((node, cmd)))
 
     def fake_via_query(path, timeout=1.0):
-        return VIA_FIRMWARE if accessible(path) else None
+        if not accessible(path):
+            return None
+        return replies.get((os.path.basename(path), "via"), VIA_FIRMWARE)
 
     probe.query, probe.via_query = fake_query, fake_via_query
     print(json.dumps(probe.probe()))

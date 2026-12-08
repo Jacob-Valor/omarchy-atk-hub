@@ -29,6 +29,8 @@
   "notice.flashingSub": "Don't unplug it until the hub finishes",
   "notice.mouseUpdate": "Mouse firmware %1 available",
   "notice.mouseUpdateSub": "Installed %1 · keep the mouse awake while flashing",
+  "notice.keyboardUpdate": "Keyboard firmware %1 available",
+  "notice.keyboardUpdateSub": "Installed %1 · don't unplug the keyboard while flashing",
   "btn.updateInHub": "Update in hub ↗",
   "btn.openHub": "Open hub.atk.pro ↗",
   "btn.recheck": "Re-check",

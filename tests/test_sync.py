@@ -156,7 +156,8 @@ class SanityTest(unittest.TestCase):
 MICE = (
     'var pq={sensor:n.PAW3950Ultra,mouseCidMid:"2,87"},'
     "Mx=[{meta:{deviceType:ha.MOUSE,solutionProvider:ra.COMPX},filters:["
-    '{vendorId:14139,productId:4377,usagePage:65284,usage:2,custom:{name:"ATK A9 Ultra",...pq}},'
+    "{vendorId:14139,productId:4377,usagePage:65284,usage:2,"
+    'custom:{name:"ATK A9 Ultra",...pq,firmwareMark:"a9"}},'
     "{vendorId:14139,productId:4327,usagePage:65284,usage:2,"
     'custom:{name:"VXE V3 NK",sensor:u.PAW3395,mouseCidMid:"5,1",noShowPower:!0}}]}];'
 )
@@ -186,6 +187,58 @@ class MouseFieldsTest(unittest.TestCase):
         self.assertIs(self.devices["373b:11c0"]["via"], True)
         self.assertNotIn("via", self.devices["373b:101b"])
         self.assertNotIn("sensor", self.devices["373b:11c0"])
+
+    def test_firmware_tag(self):
+        self.assertEqual(self.devices["373b:1119"]["firmwareMark"], "a9")
+        self.assertEqual(self.devices["373b:101b"]["firmwareMark"], "dongle")
+        self.assertNotIn("firmwareMark", self.devices["3554:f58c"])
+
+
+class LatestFirmwareTest(unittest.TestCase):
+    """Asking ATK's firmware server, as the hub does."""
+
+    def answer(self, url):
+        self.asked.append(url)
+        reply = self.replies[url.rsplit("/firmware/", 1)[1]]
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+    def setUp(self):
+        self.asked = []
+        self.replies = {
+            "14139/4377/a9": '{"statusCode":200,"data":{"version":"3.01","file":"x.bin"}}',
+            "14139/4123/dongle": '{"statusCode":200,"data":{}}',  # lists none
+            "14139/4544/atk68rx": OSError("unreachable"),
+            "14139/4545/odd%2Fmark": '{"statusCode":200,"data":[]}',
+            "14139/4546/bad": "<html>gateway error</html>",
+            "14139/4547/null": "null",
+        }
+        patcher = mock.patch.object(sync, "fetch", self.answer)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_version_from_the_server(self):
+        self.assertEqual(sync.latest_firmware("373b:1119", "a9"), "3.01")
+        self.assertEqual(self.asked, [f"{sync.FIRMWARE_API}/14139/4377/a9"])
+
+    def test_no_version_listed(self):
+        self.assertIsNone(sync.latest_firmware("373b:101b", "dongle"))
+        self.assertIsNone(sync.latest_firmware("373b:11c1", "odd/mark"))  # tag is escaped
+        self.assertIsNone(sync.latest_firmware("373b:11c3", "null"))
+
+    def test_every_tagged_device_is_looked_up(self):
+        devices = [
+            {"id": "373b:1119", "firmwareMark": "a9"},
+            {"id": "373b:101b", "firmwareMark": "dongle"},
+            {"id": "373b:11c0", "firmwareMark": "atk68rx"},  # server unreachable
+            {"id": "373b:11c2", "firmwareMark": "bad"},  # not JSON
+            {"id": "373b:2000"},  # no tag: not asked
+        ]
+        previous = [{"id": "373b:11c0", "latestFw": "2.10"}, {"id": "373b:11c2"}]
+        self.assertEqual(sync.add_latest_firmware(devices, previous), 2)
+        self.assertEqual([d.get("latestFw") for d in devices], ["3.01", None, "2.10", None, None])
+        self.assertEqual(len(self.asked), 4)
 
 
 class OddShapesTest(unittest.TestCase):
@@ -299,6 +352,12 @@ class CommandTest(unittest.TestCase):
         patcher = mock.patch.object(sync, "download_bundle", download)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # the firmware server, offline: the A9 Ultra's newest is 3.01
+        patcher = mock.patch.object(
+            sync, "latest_firmware", lambda dev_id, mark: "3.01" if mark == "a9" else None
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def run_sync(self, *args):
         out = io.StringIO()
@@ -329,6 +388,9 @@ class CommandTest(unittest.TestCase):
         self.assertIn(f"{len(catalog['devices'])} added, 0 removed", out)
         for path in (sync.POLICY, sync.POLICY_SHARED, sync.RULE, sync.RULE_SHARED):
             self.assertTrue(path.exists(), path)
+        a9 = next(d for d in catalog["devices"] if d["id"] == "373b:1119")
+        self.assertEqual(a9["latestFw"], "3.01")
+        self.assertIn("newest firmware known for 1 devices", out)
 
     def test_a_healthy_list_compares_with_the_previous_one(self):
         self.run_sync("--force")

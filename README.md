@@ -186,7 +186,7 @@ which has no WebHID. A banner at the top, and the bolt's urgent color, flag the 
 thing that needs you, most urgent first: probe failure, device access not set
 up or not working (its **Set up access** button runs the plugin's
 `setup/atk-hub-setup` in Omarchy's floating terminal), a device in update mode
-(don't unplug), or a newer mouse firmware. In the popup, j/k or the arrow keys
+(don't unplug), or newer firmware for a mouse or keyboard. In the popup, j/k or the arrow keys
 walk the buttons, Enter presses one, R checks again, Esc closes. Colors, corners
 and fonts follow the active Omarchy theme; text follows the system language
 (English, Chinese, French, German, Japanese, Portuguese, Spanish; others fall
@@ -218,9 +218,16 @@ The probe recognises devices from `devices.json` and needs the ACLs from the
 udev rule. It only opens hidraw nodes of ATK devices, and only sends read
 commands: to CompX receivers and mice, and to the VIA interface of VIA
 keyboards (found from its HID report descriptor; a keyboard's other interfaces
-are never written to). Other devices show name and state. Newest known mouse
-firmware per receiver is pinned in `LATEST_MOUSE_FW` in the probe; without an
-entry no update is claimed, and the firmware badge shows no ✓.
+are never written to). Other devices show name and state.
+
+**Firmware updates.** The newest firmware of each device comes from ATK's own
+firmware server, which `tools/sync-devices.py` asks the way the hub does
+(`api-hub-cloud.atk.pro/firmware/<vid>/<pid>/<firmware tag>`) and stores in
+`devices.json` as `latestFw`; the weekly sync proposes a new version as a pull
+request. The panel itself never goes online. Versions are compared as the hub
+compares them (numbers between the dots); a mouse through its receiver gets the
+version of the model the receiver names. Without a known newest version no
+update is claimed and the firmware badge shows no ✓.
 
 What is read, and how it is decoded, follows hub.atk.pro's own code: the
 commands (receiver firmware `0x1D`, which mouse is paired `0x10`, battery

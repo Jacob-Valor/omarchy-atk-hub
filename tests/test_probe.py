@@ -71,6 +71,7 @@ CATALOG = {
             "provider": "bityuan",
             "boot": ["373b:2177"],
             "via": True,
+            "latestFw": "2.10",
         },
         {"id": "3554:f58c", "name": "VXE R1 PRO", "kind": "mouse", "provider": "compx", "boot": []},
         # two models that share one bootloader ID
@@ -105,10 +106,11 @@ CATALOG = {
             "boot": [],
             "sensor": "PAW3950Ultra",
             "cidMid": "2,87",
+            "latestFw": "3.01",
         },
-        # one pair, two models, DPI stored the same way
-        mouse("373b:2001", "Mouse 3395", "PAW3395", "2,1"),
-        mouse("373b:2002", "Mouse 3395 Ultra", "PAW3395Ultra", "2,1"),
+        # one pair, two models, DPI stored the same way, newest firmware differs
+        dict(mouse("373b:2001", "Mouse 3395", "PAW3395", "2,1"), latestFw="1.10"),
+        dict(mouse("373b:2002", "Mouse 3395 Ultra", "PAW3395Ultra", "2,1"), latestFw="1.20"),
         # one pair, two models, DPI stored differently
         mouse("373b:2003", "Mouse 3950", "PAW3950", "3,6"),
         mouse("373b:2004", "Mouse 3311 B", "PAW3311", "3,6"),
@@ -290,10 +292,20 @@ class ProbeTest(unittest.TestCase):
         self.add("hidraw4", KEYBOARD, descriptor=VIA_DESCRIPTOR)
         self.replies[("hidraw4", "via")] = VIA_FIRMWARE_V105
         state = probe.probe()
+        d = self.devices(state)["373b:11c0"]
+        # V1.05 installed, 2.10 the newest the catalog knows
         self.assertEqual(
-            [(d["name"], d["firmware"]) for d in state["devices"]], [("ATK68 RX", "V1.05")]
+            (d["firmware"], d["firmwareLatest"], d["firmwareUpdate"]), ("V1.05", "V2.10", True)
         )
         self.assertEqual(self.calls, [("hidraw4", "via", 0, 0)])
+        self.assertIs(state["updateAvailable"], True)
+
+    def test_keyboard_on_the_newest_firmware(self):
+        self.add("hidraw4", KEYBOARD, descriptor=VIA_DESCRIPTOR)
+        self.replies[("hidraw4", "via")] = bytes([0x02, 0x96, 0, 0, 0, 0x02, 0x10]) + bytes(25)
+        state = probe.probe()
+        d = self.devices(state)["373b:11c0"]
+        self.assertEqual((d["firmware"], d["firmwareUpdate"]), ("V2.10", False))
         self.assertIs(state["updateAvailable"], False)
 
     def test_keyboard_without_via_interface_is_never_written_to(self):
@@ -344,18 +356,52 @@ class ProbeTest(unittest.TestCase):
 
     def test_current_mouse_firmware_no_update(self):
         self.add("hidraw4", DONGLE)
-        self.replies = awake_mouse("hidraw4", probe.LATEST_MOUSE_FW["373b:101b"], 80)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80)
         state = probe.probe()
         self.assertIs(state["updateAvailable"], False)
-        self.assertEqual(self.devices(state)["373b:101b"]["battery"], 80)
+        d = self.devices(state)["373b:101b"]
+        self.assertEqual((d["mouseFw"], d["mouseLatestFw"], d["battery"]), ("V3.01", "V3.01", 80))
 
-    def test_receiver_without_known_latest_never_flags_update(self):
+    def test_unknown_mouse_never_flags_update(self):
         self.add("hidraw6", OTHER_DONGLE)
-        self.replies = awake_mouse("hidraw6", (1, 0), 50)
+        self.replies = awake_mouse("hidraw6", (1, 0), 50, who=(9, 9))
         state = probe.probe()
         d = self.devices(state)["373b:111a"]
         self.assertEqual((d["mouseFw"], d["mouseLatestFw"]), ("V1.00", ""))
         self.assertIs(state["updateAvailable"], False)
+
+    def test_models_disagreeing_on_newest_firmware_claim_none(self):
+        self.add("hidraw4", DONGLE)
+        stages = stage(15, 15, 0) + stage(31, 31, 0)
+        self.replies = awake_mouse("hidraw4", (1, 0), 50, who=(2, 1), stages=stages)
+        d = self.devices()["373b:101b"]
+        self.assertEqual((d["mouseLatestFw"], d["mouseUpdate"]), ("", False))
+
+    def test_wired_mouse_gets_its_own_newest_firmware(self):
+        self.add("hidraw9", "0003:0000373B:00001119")
+        self.replies = wired_mouse("hidraw9", (3, 0), 70)
+        state = probe.probe()
+        d = self.devices(state)["373b:1119"]
+        self.assertEqual(
+            (d["mouseFw"], d["mouseLatestFw"], d["mouseUpdate"]), ("V3.00", "V3.01", True)
+        )
+        self.assertIs(state["updateAvailable"], True)
+
+    def test_newer_compares_like_the_hub(self):
+        cases = [
+            ("3.01", "3.00", True),
+            ("3.01", "3.01", False),
+            ("3.01", "3.1", False),  # numbers, not text: 3.01 is 3.1
+            ("2.10", "2.9", True),
+            ("v3.02", "3.01", True),  # one leading v is ignored
+            ("3.0.1", "3.0", True),  # missing parts count as 0
+            ("3.0", "3.0.0", False),
+            ("3.01", "3.0a", False),  # not plain numbers: never an update
+            ("beta", "1.00", False),
+        ]
+        for latest, current, want in cases:
+            with self.subTest(latest=latest, current=current):
+                self.assertIs(probe.newer(latest, current), want)
 
     def test_unreadable_mouse_firmware_no_update(self):
         self.add("hidraw4", DONGLE)

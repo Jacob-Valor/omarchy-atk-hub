@@ -29,6 +29,8 @@
   "notice.flashingSub": "Nicht abziehen, bis der Hub fertig ist",
   "notice.mouseUpdate": "Maus-Firmware %1 verfügbar",
   "notice.mouseUpdateSub": "Installiert: %1 · Maus beim Flashen wach halten",
+  "notice.keyboardUpdate": "Tastatur-Firmware %1 verfügbar",
+  "notice.keyboardUpdateSub": "Installiert: %1 · Tastatur beim Flashen nicht abziehen",
   "btn.updateInHub": "Im Hub aktualisieren ↗",
   "btn.openHub": "hub.atk.pro öffnen ↗",
   "btn.recheck": "Neu prüfen",
