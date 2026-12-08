@@ -14,6 +14,7 @@ import runpy
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -203,13 +204,21 @@ class DownloadTest(unittest.TestCase):
     FILES = {
         # a.js is named twice before it is fetched: fetched once
         "index-ab1.js": 'import("./a.js");import("./a.js");import("./b.js")',
-        "a.js": 'import("./b.js")',  # already queued: fetched once
+        # a script the page loads from its root, named twice: not a chunk, 404
+        "a.js": 'import("./b.js");s.src="./gif.js";t.src="./gif.js"',
         "b.js": "B",
     }
 
     def fake_fetch(self, url):
         self.fetched.append(url)
-        return self.HTML if url == sync.HUB else self.FILES[url.rsplit("/", 1)[1]]
+        if url == sync.HUB:
+            return self.HTML
+        name = url.rsplit("/", 1)[1]
+        if name in self.errors:
+            raise urllib.error.HTTPError(url, self.errors[name], "error", {}, None)
+        return self.FILES[name]
+
+    errors = {"gif.js": 404}
 
     def download(self, cache=None):
         self.fetched = []
@@ -223,20 +232,33 @@ class DownloadTest(unittest.TestCase):
         version, sources = self.download()
         self.assertEqual(version, "3.2.35")
         self.assertEqual(sorted(sources), sorted(self.FILES.values()))
-        self.assertEqual(len(self.fetched), 1 + len(self.FILES))
+        self.assertEqual(len(self.fetched), 1 + len(self.FILES) + 1)  # gif.js asked once
 
     def test_cache_is_filled_then_used(self):
         with tempfile.TemporaryDirectory() as tmp:
             first = self.download(Path(tmp))
             self.assertEqual(sorted(os.listdir(tmp)), sorted(self.FILES))
             self.assertEqual(self.download(Path(tmp)), first)
-            self.assertEqual(self.fetched, [sync.HUB])  # only the page itself
+            # only the page itself, and the reference that isn't a chunk
+            self.assertEqual(
+                self.fetched, [sync.HUB, "https://cdn.test/production/3.2.35/static/gif.js"]
+            )
 
     def test_changed_hub_page_stops(self):
         self.HTML = "<html>new design</html>"
         with self.assertRaises(SystemExit) as e:
             self.download()
         self.assertIn("no index-*.js", str(e.exception))
+
+    def test_missing_entry_stops(self):
+        self.errors = {"index-ab1.js": 404}
+        with self.assertRaises(urllib.error.HTTPError):
+            self.download()
+
+    def test_server_error_stops(self):
+        self.errors = {"gif.js": 404, "b.js": 503}
+        with self.assertRaises(urllib.error.HTTPError):
+            self.download()
 
     def test_fetch_sends_a_user_agent_and_decodes(self):
         response = mock.MagicMock()

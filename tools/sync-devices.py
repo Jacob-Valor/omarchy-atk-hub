@@ -32,6 +32,7 @@ import collections
 import json
 import re
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -355,16 +356,25 @@ def download_bundle(cache):
     if not m:
         sys.exit("sync-devices: hub page changed, no index-*.js script found")
     base, version, entry = m.groups()
-    files, queue = {}, [entry]
+    files, skipped, queue = {}, set(), [entry]
     while queue:
         name = queue.pop()
-        if name in files:
+        if name in files or name in skipped:
             continue
         cached = cache / name if cache else None
         if cached and cached.exists():
             text = cached.read_text("utf-8", "replace")
         else:
-            text = fetch(base + name)
+            try:
+                text = fetch(base + name)
+            except urllib.error.HTTPError as e:
+                # "./gif.js" in the hub is a script loaded from the page root,
+                # not a chunk: a reference that isn't in the bundle is skipped,
+                # the entry itself is not
+                if e.code != 404 or name == entry:
+                    raise
+                skipped.add(name)
+                continue
             if cached:
                 cached.write_text(text, "utf-8")
         files[name] = text
