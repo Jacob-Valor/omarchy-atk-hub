@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -270,7 +272,7 @@ Panel {
     return fw.update ? Commons.Color.warning : fw.latest ? Commons.Color.accent : Commons.Color.muted
   }
 
-  ShellIpc {
+  Commons.ShellIpc {
     target: root.ipcTarget
     function open(): void { root.open() }
     function close(): void { root.close() }

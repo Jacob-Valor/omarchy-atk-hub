@@ -28,6 +28,8 @@ jobs:
           # a file no test imports is not reported at all: require both
           uv run coverage json -q -o "$RUNNER_TEMP/coverage.json"
           jq -e '.files | has("tools/sync-devices.py") and has("omarchy-plugin/jacob.atk-hub/atk-hub-probe")' "$RUNNER_TEMP/coverage.json"
+      - name: the plugin's LICENSE is the repository's
+        run: cmp LICENSE omarchy-plugin/jacob.atk-hub/LICENSE
       - name: JSON is valid
         run: |
           for f in omarchy-plugin/jacob.atk-hub/setup/policies/*.json omarchy-plugin/jacob.atk-hub/manifest.json omarchy-plugin/jacob.atk-hub/i18n/*.json; do

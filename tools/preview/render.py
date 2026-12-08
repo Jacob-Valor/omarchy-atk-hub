@@ -269,6 +269,25 @@ def render_one(shot, work, out):
     return 1 if problems else 0
 
 
+def qmllint_problems(imports):
+    """qmllint warnings in the plugin's QML, but for Style.font's members."""
+    import PySide6
+
+    qmllint = Path(PySide6.__file__).parent / "qmllint"
+    files = sorted(str(p) for p in PLUGIN.glob("*.qml"))
+    r = subprocess.run([str(qmllint), "-I", str(imports), *files], capture_output=True, text=True)
+    lines = (r.stdout + r.stderr).splitlines()
+    problems = []
+    for i, line in enumerate(lines):
+        if not line.startswith("Warning"):
+            continue
+        source = lines[i + 1] if i + 1 < len(lines) else ""
+        if 'not found on type "QObject" [missing-property]' in line and "Style.font." in source:
+            continue
+        problems.append(line.replace(str(PLUGIN) + "/", ""))
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "preview-out")
@@ -293,7 +312,16 @@ def main():
     failed = []
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        build_tree(omarchy, work)
+        imports = build_tree(omarchy, work)
+        # the marketplace asks for qmllint against Omarchy's shell; its one
+        # warning every third-party plugin gets (Style.font is declared as a
+        # plain QtObject, so its members are unknown outside qs/) is allowed
+        problems = qmllint_problems(imports)
+        for p in problems:
+            print(f"  {p}")
+        print(f"{'FAIL' if problems else 'ok  '} qmllint")
+        if problems:
+            failed.append("qmllint")
         for shot in SHOTS:
             r = subprocess.run(
                 [
