@@ -28,15 +28,26 @@ def reply(cmd, a, b=0):
     return bytes([8, cmd, 0, 0, 0, 2, a, b] + [0] * 9)
 
 
-def mouse(node, fw=None, battery=0):
-    """Receiver replies; fw=None means the mouse is asleep."""
+def settings_reply(rate, stages, stage):
+    """Memory-read reply: polling rate code, DPI stage count, current stage, each
+    as a value/check pair."""
+    data = []
+    for value in (rate, stages, stage):
+        data += [value, (0x55 - value) & 0xFF]
+    return bytes([8, probe.CMD_READ_FLASH, 0, 0, 0, 6] + data + [0] * 5)
+
+
+def mouse(node, fw=None, battery=0, charging=0):
+    """Receiver replies; fw=None means the mouse is asleep. Awake, it reports
+    8000 Hz, DPI stage 2 of 6."""
     replies = {
         (node, probe.CMD_DONGLE_FW): reply(probe.CMD_DONGLE_FW, 2, 16),
         (node, probe.CMD_MOUSE_ONLINE): reply(probe.CMD_MOUSE_ONLINE, 0 if fw is None else 1),
     }
     if fw is not None:
         replies[(node, probe.CMD_MOUSE_FW)] = reply(probe.CMD_MOUSE_FW, *fw)
-        replies[(node, probe.CMD_MOUSE_BATTERY)] = reply(probe.CMD_MOUSE_BATTERY, battery)
+        replies[(node, probe.CMD_MOUSE_BATTERY)] = reply(probe.CMD_MOUSE_BATTERY, battery, charging)
+        replies[(node, probe.CMD_READ_FLASH)] = settings_reply(0x40, 6, 1)
     return replies
 
 
@@ -59,6 +70,11 @@ SCENARIOS = {
         mouse("hidraw4", (3, 1), 9),
     ),
     "empty": ({"hidraw0": (FOREIGN, RW)}, {}),
+    # 15% but charging: shows "charging", sends no low-battery notification
+    "charging": (
+        {"hidraw3": (KEYBOARD, RW), "hidraw4": (DONGLE, RW)},
+        mouse("hidraw4", (3, 1), 15, charging=1),
+    ),
 }
 
 
@@ -78,7 +94,7 @@ def main(name):
         open(path, "w").close()
         os.chmod(path, mode)
 
-    def fake_query(path, cmd, timeout=1.0):
+    def fake_query(path, cmd, addr=0, length=0, timeout=1.0):
         if not os.access(path, os.R_OK | os.W_OK):  # as os.open fails without the ACL
             return None
         return replies.get((os.path.basename(path), cmd))

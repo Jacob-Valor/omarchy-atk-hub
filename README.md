@@ -161,7 +161,8 @@ version / latest version.
 `omarchy-plugin/jacob.atk-hub/` is an [Omarchy](https://omarchy.org) bar widget.
 Click the bolt for a popup with one card per connected ATK device: its model
 name and kind, a status dot, and for CompX wireless receivers the receiver
-firmware, the mouse's firmware and a battery bar. Right-click opens
+firmware, the mouse's firmware, its polling rate and DPI stage (e.g. "8000 Hz ·
+DPI stage 2/6"), and a battery bar that says when it is charging. Right-click opens
 `hub.atk.pro` (as do the panel's buttons) through `omarchy-launch-webapp`, so it
 opens in a Chromium-based browser even when the default browser is Firefox,
 which has no WebHID. A banner at the top, and the bolt's urgent color, flag the one
@@ -200,6 +201,15 @@ CompX receivers; other devices show name and state. Keyboard firmware cannot be
 read (its protocol is encrypted), so keyboard cards show no version rather than
 a guess; check it in the hub. Newest known mouse firmware per receiver is pinned
 in `LATEST_MOUSE_FW` in the probe; without an entry, no update is claimed.
+
+The polling rate and DPI stage are read from the mouse's settings memory and
+charging from its battery reply, all read-only, following the CompX notes of
+[hrtz](https://github.com/azaek/hrtz/blob/main/docs/PROTOCOL.md). Each value in
+that memory carries a check byte; one that doesn't check out, or a code the
+notes don't list, is not shown rather than guessed. The DPI value itself (e.g.
+1600) is not shown: how it is stored depends on the mouse's sensor. These reads
+are not yet confirmed on real hardware; a charging mouse gets no low-battery
+notification.
 
 ## Updating firmware
 

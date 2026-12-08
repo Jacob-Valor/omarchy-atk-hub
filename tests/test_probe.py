@@ -69,6 +69,14 @@ CATALOG = {
             "provider": "",
             "boot": ["373b:21bd", "373b:21be"],
         },
+        # keeps its polling rate elsewhere: its settings memory is not read
+        {
+            "id": "373b:1085",
+            "name": "Wireless mouse 1k dongle",
+            "kind": "receiver",
+            "provider": "compx",
+            "boot": [],
+        },
     ],
 }
 
@@ -77,13 +85,33 @@ def reply(cmd, b6, b7=0):
     return bytes([8, cmd, 0, 0, 0, 2, b6, b7] + [0] * 9)
 
 
-def awake_mouse(node, fw, battery):
+def settings_reply(rate, stages, stage, broken_check=False):
+    """Memory-read reply for 0x0000, 6 bytes: three value/check pairs."""
+    data = []
+    for value in (rate, stages, stage):
+        data += [value, (0x55 - value) & 0xFF]
+    if broken_check:
+        data[1] ^= 1
+    return bytes([8, probe.CMD_READ_FLASH, 0, 0, 0, 6] + data + [0] * 5)
+
+
+def awake_mouse(node, fw, battery, charging=0, settings=(0x40, 6, 1)):
     return {
         (node, probe.CMD_DONGLE_FW): reply(probe.CMD_DONGLE_FW, 2, 16),
         (node, probe.CMD_MOUSE_ONLINE): reply(probe.CMD_MOUSE_ONLINE, 1),
         (node, probe.CMD_MOUSE_FW): reply(probe.CMD_MOUSE_FW, *fw),
-        (node, probe.CMD_MOUSE_BATTERY): reply(probe.CMD_MOUSE_BATTERY, battery),
+        (node, probe.CMD_MOUSE_BATTERY): reply(probe.CMD_MOUSE_BATTERY, battery, charging),
+        (node, probe.CMD_READ_FLASH): settings_reply(*settings),
     }
+
+
+READ_ONLY_COMMANDS = {
+    probe.CMD_DONGLE_FW,
+    probe.CMD_MOUSE_ONLINE,
+    probe.CMD_MOUSE_BATTERY,
+    probe.CMD_READ_FLASH,
+    probe.CMD_MOUSE_FW,
+}
 
 
 class ProbeTest(unittest.TestCase):
@@ -97,10 +125,12 @@ class ProbeTest(unittest.TestCase):
             json.dump(CATALOG, f)
         self.replies = {}
         self.queried = set()
+        self.calls = []
 
-        def fake_query(path, cmd, timeout=1.0):
+        def fake_query(path, cmd, addr=0, length=0, timeout=1.0):
             node = os.path.basename(path)
             self.queried.add(node)
+            self.calls.append((node, cmd, addr, length))
             return self.replies.get((node, cmd))
 
         self._saved = (probe.SYSFS, probe.DEV, probe.CATALOG, probe.query)
@@ -225,6 +255,47 @@ class ProbeTest(unittest.TestCase):
         self.add("hidraw4", DONGLE)
         self.replies = awake_mouse("hidraw4", (3, 1), 255)
         self.assertEqual(self.devices()["373b:101b"]["battery"], -1)
+
+    def test_reads_polling_rate_dpi_stage_and_charging(self):
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80, charging=1, settings=(0x40, 6, 1))
+        d = self.devices()["373b:101b"]
+        self.assertEqual(
+            (d["pollingRate"], d["dpiStage"], d["dpiStages"], d["charging"]), (8000, 2, 6, True)
+        )
+        # the settings memory is read at 0x0000, six bytes (three value/check pairs)
+        self.assertIn(("hidraw4", probe.CMD_READ_FLASH, 0x0000, 6), self.calls)
+
+    def test_only_read_commands_are_sent(self):
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80)
+        probe.probe()
+        self.assertLessEqual({cmd for _, cmd, _, _ in self.calls}, READ_ONLY_COMMANDS)
+
+    def test_settings_with_a_wrong_check_byte_are_not_shown(self):
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80)
+        self.replies[("hidraw4", probe.CMD_READ_FLASH)] = settings_reply(0x40, 6, 1, True)
+        d = self.devices()["373b:101b"]
+        self.assertEqual((d["pollingRate"], d["dpiStage"], d["dpiStages"]), (0, 0, 0))
+
+    def test_unknown_polling_code_and_impossible_stage_are_not_shown(self):
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80, settings=(0x03, 6, 7))
+        d = self.devices()["373b:101b"]
+        self.assertEqual((d["pollingRate"], d["dpiStage"], d["dpiStages"]), (0, 0, 0))
+
+    def test_not_charging_by_default(self):
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80)
+        self.assertIs(self.devices()["373b:101b"]["charging"], False)
+
+    def test_receiver_keeping_settings_elsewhere_is_not_read(self):
+        self.add("hidraw7", "0003:0000373B:00001085")
+        self.replies = awake_mouse("hidraw7", (3, 1), 80)
+        d = self.devices()["373b:1085"]
+        self.assertEqual((d["battery"], d["pollingRate"]), (80, 0))
+        self.assertNotIn(probe.CMD_READ_FLASH, {cmd for _, cmd, _, _ in self.calls})
 
     def test_devices_sorted_by_kind(self):
         self.add("hidraw2", SHARED_VENDOR)

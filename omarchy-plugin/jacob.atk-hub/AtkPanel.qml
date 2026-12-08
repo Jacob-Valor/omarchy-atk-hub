@@ -184,9 +184,15 @@ Panel {
     if (d.state === "bootloader") return strings.t("device.updateMode")
     const parts = [strings.t("kind." + d.kind)]
     if (d.receiverFw !== "") parts.push(tr("receiver.firmware", d.receiverFw))
-    const line = parts.join(" · ")
+    const lines = [parts.join(" · ")]
+    // what the mouse reports about itself, when the receiver could read it
+    const mouse = []
+    if (d.pollingRate > 0) mouse.push(tr("receiver.pollingRate", Commons.I18n.formatNumber(d.pollingRate)))
+    if (d.dpiStages > 0) mouse.push(tr("receiver.dpiStage", d.dpiStage + "/" + d.dpiStages))
+    if (mouse.length > 0) lines.push(mouse.join(" · "))
     // the hint gets its own line so it never wraps mid-phrase
-    return d.mouseState === "asleep" ? line + "\n" + strings.t("receiver.mouseAsleep") : line
+    if (d.mouseState === "asleep") lines.push(strings.t("receiver.mouseAsleep"))
+    return lines.join("\n")
   }
 
   ShellIpc {
@@ -477,7 +483,10 @@ Panel {
     id: battery
     property int percent: 0
     property string label
-    readonly property color tone: percent < 10 ? Commons.Color.urgent
+    property string status       // e.g. "charging", shown after the percentage
+    property bool charging: false
+    readonly property color tone: charging ? Commons.Color.accent
+      : percent < 10 ? Commons.Color.urgent
       : percent < 20 ? Commons.Color.warning : Commons.Color.accent
     Layout.fillWidth: true
     spacing: Style.space(10)
@@ -504,7 +513,7 @@ Panel {
     }
     Text {
       textFormat: Text.PlainText
-      text: battery.percent + "%"
+      text: battery.percent + "%" + (battery.status !== "" ? " · " + battery.status : "")
       color: Commons.Color.foreground
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
@@ -599,6 +608,8 @@ Panel {
               BatteryRow {
                 visible: deviceCard.modelData.battery >= 0
                 percent: deviceCard.modelData.battery
+                charging: deviceCard.modelData.charging === true
+                status: charging ? strings.t("receiver.charging") : ""
                 label: strings.t("receiver.battery")
               }
             }

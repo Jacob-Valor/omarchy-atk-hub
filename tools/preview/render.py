@@ -40,6 +40,7 @@ SHOTS = {
     "denied": ("denied", "denied", 2, 0),
     "flashing": ("flashing", "flashing", 2, 1),
     "empty": ("empty", "", 0, 0),
+    "charging": ("charging", "", 2, 0),  # 15%, charging: no notification
     "probe-broken": ("broken", "probeFailed", 0, 0),
 }
 # Console lines a shot is meant to print.

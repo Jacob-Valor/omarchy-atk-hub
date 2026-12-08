@@ -53,14 +53,15 @@ function requestRefresh() {
 }
 
 // Devices whose battery just crossed a threshold (once per drop). thresholds
-// ascending, e.g. [10, 20]. A device that recovers 5 points above the highest
-// threshold (charged) arms the warnings again.
+// ascending, e.g. [10, 20]. A charging mouse is not warned about. A device
+// that recovers 5 points above the highest threshold (charged) arms the
+// warnings again.
 function batteryAlerts(devices, thresholds) {
   var alerts = []
   var highest = thresholds[thresholds.length - 1]
   for (var i = 0; i < devices.length; i++) {
     var d = devices[i]
-    if (d.battery < 0) continue
+    if (d.battery < 0 || d.charging) continue
     var level = null
     for (var t = 0; t < thresholds.length; t++) {
       if (d.battery <= thresholds[t]) { level = thresholds[t]; break }
