@@ -13,8 +13,8 @@ Tested on Omarchy (Arch, kernel 7.3.6-11-omarchy) with:
 | ATK A9 Ultra | `373b:1119` | hall-effect mouse |
 
 Other ATK/VXE receivers (e.g. `373b:111a`, `373b:1216`) should work with the same
-vendor-wide rules; add your PID to `policies/atk-webhid.json` if the browser
-grant is used instead of the policy.
+vendor-wide udev rule; add their PID to `policies/atk-webhid.json` so the policy
+grants them too (with `--no-policy` you pick them in the chooser instead).
 
 ## Why it is needed
 
@@ -31,32 +31,39 @@ the background, no drivers installed.
 ## Install
 
 ```bash
-git clone https://github.com/Jacob-Valor/atk-hub.git
-cd atk-hub
-sudo ./install.sh
+git clone https://github.com/Jacob-Valor/omarchy-atk-hub.git
+cd omarchy-atk-hub
+./install.sh          # asks for your sudo password for the /etc files
 ```
 
-Then restart your Chromium-based browser once (policies are read at startup) and
-open <https://hub.atk.pro/> — devices appear with no chooser prompts.
+`sudo ./install.sh` works too; the Omarchy plugin is still installed as (and
+owned by) the user who invoked sudo.
 
-If you prefer browser-level prompts instead of the policy, pass `--no-policy`
-(see below); you then click "Add Device" and pick each device once per browser
-profile.
+Then restart your browser once (policies are read at startup) and open
+<https://hub.atk.pro/>; devices appear with no chooser prompts.
 
 ```text
 usage: install.sh [--no-policy] [--uninstall]
 ```
 
 `--no-policy` installs only the udev rule; you then click "Add Device" in the hub
-and pick the devices once per browser profile.
+and pick each device once per browser profile.
 
 ## What it installs
 
 | File | Purpose |
 |---|---|
 | `/etc/udev/rules.d/71-atk-hidraw.rules` | `MODE=0660` + `TAG+=uaccess` for every `373b` hidraw node, so the logged-in seat user can open them. The `71-` prefix is deliberate: `uaccess` ACLs are applied by `73-seat-late.rules`, so a `99-` rule sets the tag too late and grants nothing. |
-| `/etc/opt/chrome/policies/managed/atk-webhid.json` | `WebHidAllowDevicesForUrls` for Chrome: whitelists the known ATK PIDs for ATK's hub origins only. Includes bootloader PIDs so a firmware update never stalls waiting for a second grant. |
-| `/etc/chromium/policies/managed/atk-webhid.json` | Same policy for Chromium. |
+| `<browser>/policies/managed/atk-webhid.json` | `WebHidAllowDevicesForUrls`: whitelists the known ATK PIDs for ATK's hub origins only. Includes bootloader PIDs so a firmware update never stalls waiting for a second grant. Installed only for browsers found on `PATH`: Chrome (`/etc/opt/chrome`), Chromium (`/etc/chromium`), Brave (`/etc/brave`), Edge (`/etc/opt/edge`). |
+| `~/.config/omarchy/plugins/jacob.atk-hub/` | The Omarchy bar widget, only if `~/.config/omarchy` exists. |
+
+### Security notes
+
+- The udev rule covers every interface of every `373b` device, including the
+  keyboard's normal typing interface, so any program you run can read its raw
+  reports. This is the same trade-off as the usual VIA/QMK rules.
+- The policy lets the listed hub origins open (and flash) the listed devices
+  without a prompt. Remove origins you don't use from `policies/atk-webhid.json`.
 
 ### Policy PIDs
 
@@ -73,43 +80,52 @@ it.
 ## Uninstall
 
 ```bash
-sudo ./install.sh --uninstall
+./install.sh --uninstall
 ```
 
-removes all three files and reloads udev.
+removes the udev rule, every policy file listed above, and the Omarchy plugin,
+then reloads udev.
 
 ## Verification
 
 ```bash
-# 1. rule applied + ACL set for the active user
-udevadm info /dev/hidraw1 | grep TAGS   # expect TAGS=:seat:uaccess:
-getfacl /dev/hidraw1 | grep $USER       # expect user:<you>:rw-
-
-# 2. browser grants (needs the policy + browser restart)
-chromium/Chrome: visit hub.atk.pro, DevTools console:
-  (await navigator.hid.getDevices()).map(d => d.productName)
-
-# 3. firmware rows in the hub
-#    keyboard: Other settings -> "Keyboard Firmware Version / Latest Version"
-#    mouse:    Other settings -> "Firmware Version / Latest Version"
+tools/verify.sh
 ```
+
+checks the rule, the `uaccess` tag and your ACL on every ATK hidraw node, and
+the policy file of each installed browser. Exit status is non-zero on failure.
+
+In the browser (needs the policy + a browser restart), on hub.atk.pro open the
+DevTools console and run:
+
+```js
+(await navigator.hid.getDevices()).map(d => d.productName)
+```
+
+Firmware rows in the hub: keyboard and mouse, **Other settings** → firmware
+version / latest version.
 
 ## Omarchy shell plugin
 
-`omarchy-plugin/jacob.atk-hub/` is an [Omarchy](https://omarchy.org) bar widget:
-shows keyboard/mouse status on the bar, opens a popup with the detected devices,
-and launches `hub.atk.pro` on right-click.
+`omarchy-plugin/jacob.atk-hub/` is an [Omarchy](https://omarchy.org) bar widget.
+Click the bolt for a popup with one card per device (status dot, receiver and
+mouse firmware, battery bar); right-click opens `hub.atk.pro`. A banner at the
+top, and the bolt's urgent color, flag the one thing that needs you, most
+urgent first: probe failure, missing device access (run `install.sh`), keyboard
+in update mode (don't unplug), or a newer mouse firmware.
 
-Install it with the same `install.sh` (it copies the plugin into
-`~/.config/omarchy/plugins/`), or by hand:
+`install.sh` copies it into `~/.config/omarchy/plugins/`; by hand:
 
 ```bash
 mkdir -p ~/.config/omarchy/plugins
 cp -r omarchy-plugin/jacob.atk-hub ~/.config/omarchy/plugins/
 ```
 
-The widget's status probe needs the hidraw ACLs from the udev rule; without them
-the widget stays hidden.
+The status probe (`atk-hub-probe`, run from the plugin directory every 15 s)
+only opens hidraw nodes whose USB ID is a known ATK device, and needs the ACLs
+from the udev rule. Keyboard firmware cannot be read (its protocol is
+encrypted), so the widget shows "check in hub" for it rather than guessing.
+The newest known mouse firmware is pinned as `LATEST_MOUSE` in the probe.
 
 ## Updating firmware
 

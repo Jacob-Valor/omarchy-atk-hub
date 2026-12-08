@@ -1,0 +1,20 @@
+name: lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -x install.sh tools/verify.sh
+      - name: probe compiles
+        run: python3 -m py_compile omarchy-plugin/jacob.atk-hub/atk-hub-probe
+      - name: JSON is valid
+        run: |
+          for f in policies/*.json omarchy-plugin/jacob.atk-hub/manifest.json omarchy-plugin/jacob.atk-hub/i18n/*.json; do
+            jq empty "$f"
+          done
