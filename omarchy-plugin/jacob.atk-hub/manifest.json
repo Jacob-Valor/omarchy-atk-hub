@@ -22,7 +22,7 @@
       "refreshIntervalSec": 15,
       "lowBatteryWarning": true,
       "hideWhenEmpty": false,
-      "showBatteryInBar": false
+      "barLabel": "None"
     },
     "schema": [
       {
@@ -47,10 +47,17 @@
         "defaultValue": false
       },
       {
-        "key": "showBatteryInBar",
-        "type": "boolean",
-        "label": "Show the mouse battery percentage next to the bar icon",
-        "defaultValue": false
+        "key": "barLabel",
+        "type": "enum",
+        "label": "Show next to the bar icon",
+        "options": [
+          "None",
+          "Battery",
+          "DPI",
+          "Polling rate"
+        ],
+        "defaultValue": "None",
+        "description": "The lowest mouse battery, or the mouse's DPI or polling rate. Updated when a device is plugged in, while the panel is open, and every 5 minutes."
       }
     ]
   }

@@ -64,11 +64,11 @@ Window {{
     Component.onCompleted: panel.open()
   }}
   // a second bar, as on a second monitor: must mirror the first, not probe.
-  // It shows the battery in the bar, so that label's code runs too.
+  // It shows a label beside the bolt; the check walks every choice.
   Plugin.AtkPanel {{
     objectName: "atkPanel2"
     x: 1000; y: 3
-    settings: ({{ showBatteryInBar: true }})
+    settings: ({{ barLabel: "Battery" }})
   }}
 }}
 """
@@ -217,8 +217,23 @@ def render_one(shot, work, out):
                 problems.append(f"banner {notice!r}, expected {want_notice!r}")
             if count != want_count:
                 problems.append(f"{count} devices, expected {want_count}")
-            if len(mirror.property("devices").toVariant()) != count:
+            devices = mirror.property("devices").toVariant()
+            if len(devices) != count:
                 problems.append("second bar does not mirror the first")
+            # every bar label choice shows the probe's number, or nothing
+            batteries = [d["battery"] for d in devices if d["battery"] >= 0]
+            mouse = next((d for d in devices if d["dpi"] > 0 or d["pollingRate"] > 0), None)
+            for choice, number in (
+                ("None", None),
+                ("Battery", min(batteries) if batteries else None),
+                ("DPI", mouse and mouse["dpi"] or None),
+                ("Polling rate", mouse and mouse["pollingRate"] or None),
+            ):
+                mirror.setProperty("settings", {"barLabel": choice})
+                text = mirror.property("barText")
+                digits = "".join(c for c in text if c.isdigit())
+                if digits != ("" if number is None else str(number)):
+                    problems.append(f"bar label {choice!r} shows {text!r}, expected {number}")
             if len(watchers) != 1:
                 problems.append(f"{len(watchers)} hotplug watchers started, expected 1")
             # startup, the hotplug event, and the second bar's refresh

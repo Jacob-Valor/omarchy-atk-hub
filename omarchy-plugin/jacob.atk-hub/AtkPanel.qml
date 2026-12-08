@@ -39,13 +39,29 @@ Panel {
     Math.max(5, Math.min(300, Number(setting("refreshIntervalSec", 15)) || 15))
   readonly property bool lowBatteryWarning: setting("lowBatteryWarning", true) === true
   readonly property bool hideWhenEmpty: setting("hideWhenEmpty", false) === true
-  readonly property bool showBatteryInBar: setting("showBatteryInBar", false) === true
+  // what to show beside the bolt: None | Battery | DPI | Polling rate
+  readonly property string barLabel: String(setting("barLabel", "None"))
   // lowest mouse battery among connected receivers, -1 when none reports one
   readonly property int barBattery: devices.reduce(
     (low, d) => d.battery >= 0 && (low < 0 || d.battery < low) ? d.battery : low, -1)
-  // With the popup closed, only the battery warning needs to look (hotplug
-  // events cover the rest), so that is the only background check.
+  readonly property var barMouse: devices.find(d => d.dpi > 0 || d.pollingRate > 0)
+  readonly property string barText: {
+    switch (barLabel) {
+    case "Battery":
+      return barBattery >= 0 ? Commons.I18n.formatNumber(barBattery) + "%" : ""
+    case "DPI":
+      return barMouse && barMouse.dpi > 0
+        ? tr("receiver.dpi", Commons.I18n.formatNumber(barMouse.dpi)) : ""
+    case "Polling rate":
+      return barMouse && barMouse.pollingRate > 0
+        ? tr("receiver.pollingRate", Commons.I18n.formatNumber(barMouse.pollingRate)) : ""
+    }
+    return ""
+  }
+  // With the popup closed, only the battery warning and a bar label need to
+  // look (hotplug events cover the rest), so they are the only background check.
   readonly property int backgroundIntervalSec: 300
+  readonly property bool backgroundCheck: lowBatteryWarning || barLabel !== "None"
   readonly property var batteryThresholds: [10, 20]
 
   // ---- keyboard cursor: j/k or arrows walk the buttons, Enter presses ----
@@ -330,7 +346,7 @@ Panel {
 
   Timer {
     interval: root.backgroundIntervalSec * 1000
-    running: root.leading && root.lowBatteryWarning && !root.anyPanelOpen
+    running: root.leading && root.backgroundCheck && !root.anyPanelOpen
     repeat: true
     onTriggered: root.refresh()
   }
@@ -347,8 +363,7 @@ Panel {
     bar: root.bar
     tooltipText: strings.t("tooltip")
     // like Omarchy's power widget: a label beside the icon, not on a vertical bar
-    labelText: root.showBatteryInBar && root.barBattery >= 0 && !vertical
-      ? Commons.I18n.formatNumber(root.barBattery) + "%" : ""
+    labelText: vertical ? "" : root.barText
     iconComponent: Component {
       Item {
         AtkMark {

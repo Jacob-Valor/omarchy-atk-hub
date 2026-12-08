@@ -212,7 +212,7 @@ the work and the others mirror it.
 | Check interval while the panel is open | 15 s | 5–300 s |
 | Low-battery notification | on | at 20% and 10% (critical), once per drop, through `omarchy-notification-send` |
 | Hide the bar icon when no ATK device is connected | off | it reappears on plug-in |
-| Show the mouse battery next to the bar icon | off | the lowest battery among connected receivers, like Omarchy's power widget |
+| Show next to the bar icon | None | Battery (the lowest among connected mice), DPI or polling rate, like Omarchy's power widget; updated on plug-in, while the panel is open, and every 5 minutes |
 
 The probe recognises devices from `devices.json` and needs the ACLs from the
 udev rule. It only opens hidraw nodes of ATK devices, and only sends read
