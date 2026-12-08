@@ -1,13 +1,12 @@
 {
  "hub": "3.2.35",
  "devices": [
-  {"id": "0666:0888", "name": "ATK Headset (Boot Mode)", "kind": "device", "provider": "", "boot": []},
   {"id": "0c45:7040", "name": "ATK A87 PRO", "kind": "keyboard", "provider": "hfd", "boot": []},
   {"id": "1a81:2075", "name": "ATK75 G", "kind": "keyboard", "provider": "", "boot": []},
   {"id": "1a81:207e", "name": "ATK68", "kind": "keyboard", "provider": "", "boot": []},
   {"id": "1a81:2082", "name": "ATK75 L", "kind": "keyboard", "provider": "", "boot": []},
   {"id": "1a81:2083", "name": "ATK68 L", "kind": "keyboard", "provider": "", "boot": []},
-  {"id": "320f:5055", "name": "kafka108 2.4G", "kind": "device", "provider": "", "boot": []},
+  {"id": "320f:5055", "name": "kafka108 2.4G / VXE V75 PRO / kafka108", "kind": "keyboard", "provider": "evision", "boot": []},
   {"id": "320f:5088", "name": "VXE V75 PRO 2.4G Dongle / kafka108 / SHENHE108", "kind": "keyboard", "provider": "evision", "boot": []},
   {"id": "3554:f502", "name": "ATK Dragonfly F1 PRO", "kind": "mouse", "provider": "compx", "boot": []},
   {"id": "3554:f503", "name": "Mouse 1K Dongle", "kind": "receiver", "provider": "compx", "boot": []},

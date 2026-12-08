@@ -7,8 +7,10 @@ BROWSER_POLICIES=(
   "brave:/etc/brave/policies/managed"
   "microsoft-edge-stable:/etc/opt/edge/policies/managed"
 )
-POLICY_FILE=atk-webhid.json
+POLICY_FILE=atk-webhid.json                      # name in the browsers' policy dirs
+POLICY_SHARED_SRC=atk-webhid.with-shared-ids.json # repo file used with --with-shared-ids
 RULE_DST=/etc/udev/rules.d/71-atk-hidraw.rules
+RULE_SHARED_DST=/etc/udev/rules.d/71-atk-hidraw-shared.rules
 PLUGIN_ID=jacob.atk-hub
 
 # udev, hidraw and the policy paths are Linux-only.

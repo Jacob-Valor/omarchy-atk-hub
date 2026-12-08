@@ -14,22 +14,30 @@ skip() { echo "SKIP: $1"; }
 
 ME="$(id -un)"
 
-# 1. udev rule installed
+# 1. udev rule installed (and the opt-in rule for shared IDs, if chosen)
 if [[ -f $RULE_DST ]]; then
   ok "udev rule installed"
 else
   bad "udev rule missing ($RULE_DST) — run ./install.sh"
 fi
+if [[ -f $RULE_SHARED_DST ]]; then
+  echo "INFO: shared IDs enabled ($RULE_SHARED_DST, from --with-shared-ids)"
+fi
 
 # 2. every ATK hidraw node is tagged uaccess and grants the current user rw.
-# ATK nodes: vendor 373b, plus the exact IDs the rule lists for shared vendors.
-mapfile -t SHARED_IDS < <(sed -nE \
+# ATK nodes: vendor 373b, plus the exact IDs the installed rules list (the
+# repo's rule when nothing is installed yet), so other brands' devices that
+# share an opt-in ID are not counted unless that opt-in is installed.
+rule_files=()
+for f in "$RULE_DST" "$RULE_SHARED_DST"; do [[ -f $f ]] && rule_files+=("$f"); done
+(( ${#rule_files[@]} )) || rule_files=("$ROOT/rules/71-atk-hidraw.rules")
+mapfile -t LISTED_IDS < <(sed -nE \
   's/.*idVendor\}=="([0-9a-f]{4})", ATTRS\{idProduct\}=="([0-9a-f]{4})".*/\1:\2/p' \
-  "$ROOT/rules/71-atk-hidraw.rules")
+  "${rule_files[@]}")
 is_atk() {
   local id
   [[ ${1%%:*} == 373b ]] && return 0
-  for id in "${SHARED_IDS[@]}"; do [[ $id == "$1" ]] && return 0; done
+  for id in "${LISTED_IDS[@]}"; do [[ $id == "$1" ]] && return 0; done
   return 1
 }
 

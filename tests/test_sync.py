@@ -34,7 +34,15 @@ BUNDLE = (
     'custom:{name:"Wireless mouse 8k dongle-U"}}]}],'
     "Cbe=[{vendorId:14139,productId:12304,usagePage:65285,usage:1,"
     'custom:{name:"ATK Prism Monitor 27",firmwareMark:"monitor"}}],'
-    "Junk={vendorId:14139,productId:4608,usagePage:65280,usage:1};"
+    "Junk={vendorId:14139,productId:4608,usagePage:65280,usage:1},"
+    # a filter whose productId only comes from a spread (kafka108 in the hub)
+    'mo={vendorId:12815,productId:20565,usagePage:65308,custom:{title:"kafka108 2.4G"}},'
+    "cbe=[{controller:Uo,meta:{deviceType:ha.KEYBOARD,solutionProvider:ra.EVISION},"
+    'filters:[{...mo,custom:{title:"kafka108 2.4G"}}]}],'
+    # a boot-mode entry of its own that is also a headset's bootloader
+    'r8=[{vendorId:1638,productId:2184,custom:{title:"ATK Headset (Boot Mode)",isBoot:!0}}],'
+    "mp=[{meta:{deviceType:ha.HEADSET},filters:[{vendorId:14139,productId:4620,"
+    'custom:{name:"ATK Horizon"},boot:{vendorId:1638,productId:2184}}]}];'
 )
 
 
@@ -64,19 +72,32 @@ class ExtractTest(unittest.TestCase):
     def test_extra_devices_are_added(self):
         self.assertEqual(self.devices["373b:1216"]["kind"], "receiver")
 
+    def test_filter_with_spread_product_id_gets_its_group(self):
+        self.assertEqual(self.devices["320f:5055"]["kind"], "keyboard")
+
+    def test_boot_mode_entry_belongs_to_its_device(self):
+        self.assertNotIn("0666:0888", self.devices)
+        self.assertEqual(self.devices["373b:120c"]["boot"], ["0666:0888"])
+
 
 class RenderTest(unittest.TestCase):
     def setUp(self):
         self.devices = sync.build_catalog([BUNDLE])
 
+    def ids(self, policy_text):
+        entry = json.loads(policy_text)["WebHidAllowDevicesForUrls"][0]
+        self.assertEqual(entry["urls"], sync.HUB_ORIGINS)
+        return {(d["vendor_id"], d["product_id"]) for d in entry["devices"]}
+
     def test_policy_lists_devices_and_bootloaders(self):
-        policy = json.loads(sync.render_policy(self.devices))
-        entry = policy["WebHidAllowDevicesForUrls"][0]
-        ids = {(d["vendor_id"], d["product_id"]) for d in entry["devices"]}
+        ids = self.ids(sync.render_policy(self.devices, with_shared=False))
         self.assertIn((0x373B, 0x11C0), ids)
         self.assertIn((0x373B, 0x2177), ids)
-        self.assertIn((0x1FC9, 0x0021), ids)
-        self.assertEqual(entry["urls"], sync.HUB_ORIGINS)
+        self.assertIn((0x0666, 0x0888), ids)  # bootloader of the Horizon headset
+
+    def test_shared_ids_only_in_the_opt_in_policy(self):
+        self.assertNotIn((0x1FC9, 0x0021), self.ids(sync.render_policy(self.devices, False)))
+        self.assertIn((0x1FC9, 0x0021), self.ids(sync.render_policy(self.devices, True)))
 
     def test_rule_is_vendor_wide_only_for_atk(self):
         rules = [ln for ln in sync.render_rule(self.devices).splitlines() if "SUBSYSTEM" in ln]
@@ -84,7 +105,13 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(len(vendor_wide), 1)
         self.assertIn('"373b"', vendor_wide[0])
         self.assertIn('ATTRS{idVendor}=="3554", ATTRS{idProduct}=="f58c"', "\n".join(rules))
-        self.assertIn('ATTRS{idVendor}=="1fc9", ATTRS{idProduct}=="0021"', "\n".join(rules))
+
+    def test_shared_ids_only_in_the_opt_in_rule(self):
+        shared = 'ATTRS{idVendor}=="1fc9", ATTRS{idProduct}=="0021"'
+        self.assertNotIn(shared, sync.render_rule(self.devices))
+        opt_in = sync.render_shared_rule(self.devices)
+        self.assertIn(shared, opt_in)
+        self.assertNotIn('"373b"', opt_in)
 
     def test_catalog_round_trips(self):
         text = sync.render_catalog("test", self.devices)
@@ -92,8 +119,30 @@ class RenderTest(unittest.TestCase):
 
     def test_shipped_files_match_catalog(self):
         devices = json.loads(sync.CATALOG.read_text())["devices"]
-        self.assertEqual(sync.POLICY.read_text(), sync.render_policy(devices))
+        self.assertEqual(sync.POLICY.read_text(), sync.render_policy(devices, False))
+        self.assertEqual(sync.POLICY_SHARED.read_text(), sync.render_policy(devices, True))
         self.assertEqual(sync.RULE.read_text(), sync.render_rule(devices))
+        self.assertEqual(sync.RULE_SHARED.read_text(), sync.render_shared_rule(devices))
+
+
+class SanityTest(unittest.TestCase):
+    def devices(self, n, ids=sync.REQUIRED_IDS):
+        known = [{"id": i} for i in sorted(ids)]
+        return known + [{"id": f"373b:{0x2000 + i:04x}"} for i in range(n - len(known))]
+
+    def test_a_healthy_list_passes(self):
+        self.assertEqual(sync.sanity_problems(self.devices(380), self.devices(381)), [])
+
+    def test_missing_known_device_is_refused(self):
+        problems = sync.sanity_problems(self.devices(380, ids={"373b:101b"}), [])
+        self.assertTrue(any("373b:11c0" in p for p in problems))
+
+    def test_a_tiny_list_is_refused(self):
+        self.assertTrue(sync.sanity_problems(self.devices(40), []))
+
+    def test_a_sharp_drop_is_refused(self):
+        problems = sync.sanity_problems(self.devices(320), self.devices(381))
+        self.assertTrue(any("shrank" in p for p in problems))
 
 
 if __name__ == "__main__":

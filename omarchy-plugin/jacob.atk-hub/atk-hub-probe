@@ -37,13 +37,14 @@ CMD_MOUSE_FW = 0x12
 
 
 def load_catalog():
-    """({id: device}, {bootloader id: device it belongs to})."""
+    """({id: device}, {bootloader id: [devices it belongs to]}).
+    A bootloader ID can serve several models (373b:21be: RS8 Neo, RS 63 Air)."""
     with open(CATALOG) as f:
         devices = {d["id"]: d for d in json.load(f)["devices"]}
     boots = {}
     for d in devices.values():
         for b in d["boot"]:
-            boots.setdefault(b, d)
+            boots.setdefault(b, []).append(d)
     return devices, boots
 
 
@@ -109,8 +110,9 @@ def identify(dev_id, vid, catalog, boots):
         d = catalog[dev_id]
         return d["name"], d["kind"], d["provider"], "connected"
     if dev_id in boots:
-        d = boots[dev_id]
-        return d["name"], d["kind"], "", "bootloader"
+        owners = boots[dev_id]
+        names = list(dict.fromkeys(d["name"] for d in owners))  # unique, in order
+        return " / ".join(names), owners[0]["kind"], "", "bootloader"
     if vid == ATK_VENDOR:
         return f"ATK device {dev_id}", "device", "", "connected"
     return None

@@ -7,10 +7,9 @@
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="373b", MODE="0660", TAG+="uaccess"
 
 # Vendor IDs shared with other brands: only the listed ATK products.
-# ATK Headset (Boot Mode)
+# IDs other hardware also uses are in 71-atk-hidraw-shared.rules (opt-in).
+# ATK Horizon (bootloader)
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0666", ATTRS{idProduct}=="0888", MODE="0660", TAG+="uaccess"
-# ATK A87 PRO
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="7040", MODE="0660", TAG+="uaccess"
 # ATK75 G
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1a81", ATTRS{idProduct}=="2075", MODE="0660", TAG+="uaccess"
 # ATK68
@@ -19,9 +18,7 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1a81", ATTRS{idProduct}=="207e", MODE="06
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1a81", ATTRS{idProduct}=="2082", MODE="0660", TAG+="uaccess"
 # ATK68 L
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1a81", ATTRS{idProduct}=="2083", MODE="0660", TAG+="uaccess"
-# ATK Duckbill ELITE (bootloader)
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1fc9", ATTRS{idProduct}=="0021", MODE="0660", TAG+="uaccess"
-# kafka108 2.4G
+# kafka108 2.4G / VXE V75 PRO / kafka108
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="5055", MODE="0660", TAG+="uaccess"
 # VXE V75 PRO 2.4G Dongle / kafka108 / SHENHE108
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", ATTRS{idProduct}=="5088", MODE="0660", TAG+="uaccess"

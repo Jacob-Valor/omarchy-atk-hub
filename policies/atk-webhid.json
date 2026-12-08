@@ -4,12 +4,10 @@
       "urls": ["https://hub.atk.pro", "https://hub.atkgear.com", "https://v3-hub.atk.store"],
       "devices": [
         { "vendor_id": 1638, "product_id": 2184 },
-        { "vendor_id": 3141, "product_id": 28736 },
         { "vendor_id": 6785, "product_id": 8309 },
         { "vendor_id": 6785, "product_id": 8318 },
         { "vendor_id": 6785, "product_id": 8322 },
         { "vendor_id": 6785, "product_id": 8323 },
-        { "vendor_id": 8137, "product_id": 33 },
         { "vendor_id": 12815, "product_id": 20565 },
         { "vendor_id": 12815, "product_id": 20616 },
         { "vendor_id": 13652, "product_id": 62722 },

@@ -54,6 +54,21 @@ CATALOG = {
             "boot": ["373b:2177"],
         },
         {"id": "3554:f58c", "name": "VXE R1 PRO", "kind": "mouse", "provider": "compx", "boot": []},
+        # two models that share one bootloader ID
+        {
+            "id": "373b:1254",
+            "name": "ATK RS8 Neo",
+            "kind": "keyboard",
+            "provider": "",
+            "boot": ["373b:21be"],
+        },
+        {
+            "id": "373b:126a",
+            "name": "RS 63 Air",
+            "kind": "keyboard",
+            "provider": "",
+            "boot": ["373b:21bd", "373b:21be"],
+        },
     ],
 }
 
@@ -149,6 +164,11 @@ class ProbeTest(unittest.TestCase):
         d = self.devices()["373b:2177"]
         self.assertEqual((d["name"], d["state"]), ("ATK68 RX", "bootloader"))
 
+    def test_shared_bootloader_names_every_model_it_serves(self):
+        self.add("hidraw3", "0003:0000373B:000021BE")
+        d = self.devices()["373b:21be"]
+        self.assertEqual((d["name"], d["state"]), ("ATK RS8 Neo / RS 63 Air", "bootloader"))
+
     def test_unreadable_node_reports_denied(self):
         if os.geteuid() == 0:
             self.skipTest("root ignores file modes")
@@ -222,7 +242,7 @@ class ProbeTest(unittest.TestCase):
         probe.CATALOG = self._saved[2]
         devices, boots = probe.load_catalog()
         self.assertIn("373b:101b", devices)
-        self.assertEqual(boots["373b:2177"]["id"], "373b:11c0")
+        self.assertEqual([d["id"] for d in boots["373b:2177"]], ["373b:11c0"])
 
 
 if __name__ == "__main__":
