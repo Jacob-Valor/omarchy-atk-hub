@@ -1,0 +1,45 @@
+name: publish plugin
+
+# Publishes omarchy-plugin/jacob.atk-hub/ to Jacob-Valor/omarchy-atk-hub-plugin,
+# the repository `omarchy plugin add` installs from: it wants the plugin at the
+# repository root. `git subtree split` rebuilds the same history from this
+# repository every time, so each publish is a fast-forward, which
+# `omarchy plugin update` requires; the push is never forced.
+on:
+  push:
+    branches: [main]
+    paths: ["omarchy-plugin/jacob.atk-hub/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-plugin
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: split the plugin's history
+        run: git subtree split --prefix omarchy-plugin/jacob.atk-hub -b plugin
+      - name: validate it as omarchy plugin add will
+        run: |
+          git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/omacom/omarchy.git "$RUNNER_TEMP/omarchy"
+          git -C "$RUNNER_TEMP/omarchy" sparse-checkout set bin
+          git worktree add --quiet "$RUNNER_TEMP/plugin" plugin
+          "$RUNNER_TEMP/omarchy/bin/omarchy-plugin-validate" "$RUNNER_TEMP/plugin"
+      - name: push to the plugin repository
+        env:
+          DEPLOY_KEY: ${{ secrets.PLUGIN_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          install -m 600 /dev/null ~/.ssh/plugin
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/plugin
+          # GitHub's published host key (gh api meta), not whatever answers
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/plugin -o IdentitiesOnly=yes" \
+            git push git@github.com:Jacob-Valor/omarchy-atk-hub-plugin.git plugin:main

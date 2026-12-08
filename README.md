@@ -189,7 +189,8 @@ up or not working (its **Set up access** button runs the plugin's
 (don't unplug), or a newer mouse firmware. In the popup, j/k or the arrow keys
 walk the buttons, Enter presses one, R checks again, Esc closes. Colors, corners
 and fonts follow the active Omarchy theme; text follows the system language
-(English, Chinese, German, Portuguese; others fall back to English).
+(English, Chinese, French, German, Japanese, Portuguese, Spanish; others fall
+back to English).
 
 `omarchy plugin add` or `install.sh` puts it in `~/.config/omarchy/plugins/`; by hand:
 
