@@ -1,8 +1,12 @@
 # omarchy-atk-hub
 
-Make ATK gaming peripherals (keyboard + mouse + 8K dongle) fully manageable from
-Linux — including `hub.atk.pro` configuration and firmware updates in Chromium
-browsers.
+Make ATK gaming peripherals (keyboards, mice, wireless receivers, headsets)
+fully manageable from Linux — including `hub.atk.pro` configuration and
+firmware updates in Chromium browsers.
+
+Every device ATK's own hub supports is covered: 381 devices from hub 3.2.35
+(ATK plus partner brands the hub serves, such as VXE, VGN and YOGO), with their
+bootloader IDs. See [Supported devices](#supported-devices).
 
 Tested on Omarchy (Arch, kernel 7.3.6-11-omarchy) with:
 
@@ -12,9 +16,7 @@ Tested on Omarchy (Arch, kernel 7.3.6-11-omarchy) with:
 | ATK Mouse 8K Dongle | `373b:101b` | receiver for ATK A9 Ultra (`373b:1119` wired) |
 | ATK A9 Ultra | `373b:1119` | hall-effect mouse |
 
-Other ATK/VXE receivers (e.g. `373b:111a`, `373b:1216`) should work with the same
-vendor-wide udev rule; add their PID to `policies/atk-webhid.json` so the policy
-grants them too (with `--no-policy` you pick them in the chooser instead).
+Other models are covered by the same files but untested; reports welcome.
 
 ## Why it is needed
 
@@ -69,13 +71,39 @@ and restart it.
   keyboard's normal typing interface, so any program you run can read its raw
   reports. This is the same trade-off as the usual VIA/QMK rules.
 - The policy lets the listed hub origins open (and flash) the listed devices
-  without a prompt. Remove origins you don't use from `policies/atk-webhid.json`.
+  without a prompt. To drop origins you don't use, edit `HUB_ORIGINS` in
+  `tools/sync-devices.py` and run `uv run tools/sync-devices.py --render`.
 
-### Policy PIDs
+### Supported devices
 
-`101b` (mouse dongle), `1119` (A9 Ultra wired), `11c0` (ATK 68 RX),
-`2177`/`2178` (ATK 68 RX bootloader). Add your model's PID if you use another
-ATK device — `lsusb | grep -i atk` to find it.
+The device list is `omarchy-plugin/jacob.atk-hub/devices.json`, generated from
+the WebHID filter table inside hub.atk.pro's own JavaScript:
+
+| Kind | Devices |
+|---|---|
+| keyboards | 156 |
+| mice | 151 |
+| wireless receivers | 55 |
+| headsets | 13 |
+| Keylinker | 4 |
+| other | 2 |
+
+The policy lists all of them plus 122 bootloader IDs (503 IDs in total), so
+firmware updates never stop at a second chooser prompt.
+
+- **Vendor `373b`** is ATK's own; the udev rule covers every device under it,
+  including models newer than this list.
+- **Shared vendors** (`3554` CompX, `1a81` Holtek, `0c45` Sonix, `320f`,
+  `413d`, `0666`, `1fc9` NXP) are also used by other brands, so the rule only
+  names the exact ATK products under them.
+- The hub's monitor/tablet/glasses/speaker/webcam/dock/microphone entries use
+  round placeholder IDs with no hardware evidence and are left out.
+
+Refresh the list when ATK ships new models:
+
+```bash
+uv run tools/sync-devices.py    # fetches hub.atk.pro, rewrites devices.json, policy, rule
+```
 
 ### Chromium notice
 
@@ -114,11 +142,13 @@ version / latest version.
 ## Omarchy shell plugin
 
 `omarchy-plugin/jacob.atk-hub/` is an [Omarchy](https://omarchy.org) bar widget.
-Click the bolt for a popup with one card per device (status dot, receiver and
-mouse firmware, battery bar); right-click opens `hub.atk.pro`. A banner at the
-top, and the bolt's urgent color, flag the one thing that needs you, most
-urgent first: probe failure, missing device access (run `install.sh`), keyboard
-in update mode (don't unplug), or a newer mouse firmware.
+Click the bolt for a popup with one card per connected ATK device: its model
+name and kind, a status dot, and for CompX wireless receivers the receiver
+firmware, the mouse's firmware and a battery bar. Right-click opens
+`hub.atk.pro`. A banner at the top, and the bolt's urgent color, flag the one
+thing that needs you, most urgent first: probe failure, missing device access
+(run `install.sh`), a device in update mode (don't unplug), or a newer mouse
+firmware.
 
 `install.sh` copies it into `~/.config/omarchy/plugins/`; by hand:
 
@@ -128,10 +158,12 @@ cp -r omarchy-plugin/jacob.atk-hub ~/.config/omarchy/plugins/
 ```
 
 The status probe (`atk-hub-probe`, run from the plugin directory every 15 s)
-only opens hidraw nodes whose USB ID is a known ATK device, and needs the ACLs
-from the udev rule. Keyboard firmware cannot be read (its protocol is
-encrypted), so the widget shows "check in hub" for it rather than guessing.
-The newest known mouse firmware is pinned as `LATEST_MOUSE` in the probe.
+recognises devices from `devices.json`, and needs the ACLs from the udev rule.
+It only opens hidraw nodes of ATK devices and only sends commands to CompX
+receivers; other devices show name and state. Keyboard firmware cannot be read
+(its protocol is encrypted), so the widget says "check in hub" rather than
+guessing. Newest known mouse firmware per receiver is pinned in
+`LATEST_MOUSE_FW` in the probe; without an entry, no update is claimed.
 
 ## Updating firmware
 

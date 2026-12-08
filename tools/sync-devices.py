@@ -1,0 +1,368 @@
+#!/usr/bin/env python3
+"""Regenerate the ATK device catalog from the official hub (hub.atk.pro).
+
+The hub's JavaScript holds one WebHID filter per supported device:
+
+    {vendorId, productId, usagePage, usage, receiver:!0,
+     custom:{name, title, ...}, boot:{vendorId, productId}}
+
+grouped as {meta:{deviceType, solutionProvider}, filters:[...]}. Values are
+often spread from shared objects ({...en, productId:4545}). This script
+downloads every bundle chunk, resolves those objects and writes:
+
+  omarchy-plugin/jacob.atk-hub/devices.json   catalog the panel's probe reads
+  policies/atk-webhid.json                    Chrome/Chromium WebHID policy
+  rules/71-atk-hidraw.rules                   udev rule
+
+Usage:
+  tools/sync-devices.py [--cache DIR]   fetch the live hub, regenerate all three
+  tools/sync-devices.py --render        regenerate policy + rule from devices.json
+  tools/sync-devices.py --check         fail if policy/rule are out of date
+"""
+
+import argparse
+import bisect
+import collections
+import json
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CATALOG = ROOT / "omarchy-plugin" / "jacob.atk-hub" / "devices.json"
+POLICY = ROOT / "policies" / "atk-webhid.json"
+RULE = ROOT / "rules" / "71-atk-hidraw.rules"
+
+HUB = "https://hub.atk.pro/"
+HUB_ORIGINS = ["https://hub.atk.pro", "https://hub.atkgear.com", "https://v3-hub.atk.store"]
+ATK_VENDOR = "373b"  # ATK's own vendor ID; other vendors are shared with other brands
+# The hub's 0xFF05 usage-page category (monitors, tablets, glasses, speakers...)
+# uses round placeholder product IDs with no hardware evidence; it is skipped.
+PLACEHOLDER_USAGE_PAGE = 0xFF05
+KINDS = {"KEYBOARD": "keyboard", "MOUSE": "mouse", "HEADSET": "headset", "KEYLINKER": "keylinker"}
+# Devices confirmed on hardware but missing from the hub's table.
+EXTRA = [
+    # lsusb reports, e.g. https://github.com/GuilhermeDosSantosSantana/atk-hub-linux
+    {"id": "373b:1216", "name": "ATK NK mouse NANO dongle", "kind": "receiver", "provider": ""},
+]
+
+NUM = r"0x[0-9a-fA-F]+|\d+(?:\.\d+)?(?:e\d+)?"
+IDENT = r"[A-Za-z_$][\w$]*"
+
+
+def to_int(literal):
+    return int(literal, 16) if literal.startswith("0x") else int(float(literal))
+
+
+def top_level(body):
+    """Object body with every nested {...} / [...] removed."""
+    inner = body[1:-1]
+    while True:
+        reduced = re.sub(r"\{[^{}\[\]]*\}|\[[^{}\[\]]*\]", "", inner)
+        if reduced == inner:
+            return inner
+        inner = reduced
+
+
+class Bundle:
+    """One JavaScript file; object literals are resolved within it."""
+
+    def __init__(self, src):
+        self.src = src
+        self.defs = collections.defaultdict(list)  # name -> [(pos, object text)]
+        for m in re.finditer(rf"(?<![\w$.])({IDENT})=\{{", src):
+            body = self.block(m.end() - 1)
+            if len(body) <= 3000:
+                self.defs[m.group(1)].append((m.start(), body))
+        self.def_pos = {name: [p for p, _ in lst] for name, lst in self.defs.items()}
+
+    def block(self, i):
+        """Text of the {...} or [...] opening at src[i]."""
+        depth = 0
+        for j in range(i, min(len(self.src), i + 20000)):
+            c = self.src[j]
+            if c in "{[":
+                depth += 1
+            elif c in "}]":
+                depth -= 1
+                if depth == 0:
+                    return self.src[i : j + 1]
+        return self.src[i : i + 20000]
+
+    def opener(self, i):
+        """Index of the unmatched { or [ enclosing src[i]."""
+        depth = 0
+        for j in range(i, max(-1, i - 20000), -1):
+            c = self.src[j]
+            if c in "}]":
+                depth += 1
+            elif c in "{[":
+                if depth == 0:
+                    return j
+                depth -= 1
+        return None
+
+    def child(self, start, key):
+        """Index of the object value of `key` at the top level of the object at start."""
+        body = self.block(start)
+        depth = 0
+        for j, c in enumerate(body):
+            if c in "{[":
+                depth += 1
+            elif c in "}]":
+                depth -= 1
+            elif (
+                depth == 1
+                and body.startswith(key + ":{", j)
+                and not (body[j - 1].isalnum() or body[j - 1] in "_$")
+            ):
+                return start + j + len(key) + 1
+        return None
+
+    def var(self, name, pos):
+        """Text of the nearest definition of `name` before pos."""
+        i = bisect.bisect_left(self.def_pos.get(name, []), pos)
+        return self.defs[name][i - 1][1] if i else ""
+
+    def field(self, body, key, pos, depth=0):
+        """Literal value of `key` in an object, following ...spreads."""
+        flat = top_level(body)
+        m = re.search(rf'(?<![\w$]){key}:("[^"]*"|{NUM}|!0|!1)', flat)
+        if m:
+            return m.group(1).strip('"')
+        value = None
+        if depth < 3:
+            for name in re.findall(rf"\.\.\.({IDENT})", flat):
+                found = self.field(self.var(name, pos), key, pos, depth + 1)
+                if found is not None:
+                    value = found  # later spreads win, as in JavaScript
+        return value
+
+    def group_meta(self, start):
+        """(deviceType, solutionProvider) of the group holding the filter at start."""
+        array = self.opener(start - 1)
+        if array is not None and self.src.endswith("filters:", 0, array):
+            group = self.opener(array - 1)
+            meta = self.child(group, "meta") if group is not None else None
+            if meta is not None:
+                text = self.block(meta)
+                kind = re.search(rf"deviceType:{IDENT}\.(\w+)", text)
+                prov = re.search(rf"solutionProvider:{IDENT}\.(\w+)", text)
+                return (kind and kind.group(1)), (prov and prov.group(1))
+        before = self.src[max(0, start - 6000) : start]
+        kinds = re.findall(rf"deviceType:{IDENT}\.(\w+)", before)
+        provs = re.findall(rf"solutionProvider:{IDENT}\.(\w+)", before)
+        return (kinds[-1] if kinds else None), (provs[-1] if provs else None)
+
+    def filters(self):
+        """Yield one dict per device filter in this file."""
+        seen = set()
+        for m in re.finditer(rf"productId:(?:{NUM})", self.src):
+            start = self.opener(m.start())
+            if start is None or start in seen or self.src[start] != "{":
+                continue
+            seen.add(start)
+            body = self.block(start)
+            custom = self.child(start, "custom")
+            pid = self.field(body, "productId", start)
+            vid = self.field(body, "vendorId", start)
+            if custom is None or pid is None or vid is None:
+                continue
+            custom_body = self.block(custom)
+            names = [self.field(custom_body, k, start) for k in ("title", "name")]
+            boot = None
+            boot_at = self.child(start, "boot")
+            if boot_at is not None:
+                boot_body = self.block(boot_at)
+                bpid = self.field(boot_body, "productId", start)
+                bvid = self.field(boot_body, "vendorId", start) or vid
+                if bpid is not None:
+                    boot = f"{to_int(bvid):04x}:{to_int(bpid):04x}"
+            usage_page = self.field(body, "usagePage", start)
+            kind, provider = self.group_meta(start)
+            yield {
+                "id": f"{to_int(vid):04x}:{to_int(pid):04x}",
+                "names": [n for n in names if n],
+                "kind": kind,
+                "provider": provider,
+                "receiver": self.field(body, "receiver", start) == "!0",
+                "boot": boot,
+                "placeholder": usage_page is not None
+                and to_int(usage_page) == PLACEHOLDER_USAGE_PAGE,
+            }
+
+
+def name_key(name):
+    return re.sub(r"\s+", "", name).lower()
+
+
+def good_name(name):
+    return re.search(r"[A-Za-z]", name) and not name.endswith(":") and len(name) <= 48
+
+
+def build_catalog(sources):
+    """Merge the filters of every bundle file into the catalog's device list."""
+    merged = {}
+    for src in sources:
+        for f in Bundle(src).filters():
+            d = merged.setdefault(
+                f["id"],
+                {
+                    "names": [],
+                    "kinds": collections.Counter(),
+                    "providers": collections.Counter(),
+                    "receiver": False,
+                    "boot": set(),
+                    "placeholder": True,
+                },
+            )
+            for n in f["names"]:
+                n = " ".join(n.split())
+                # "ATK68 RX" and "ATK68RX" are one name
+                if good_name(n) and name_key(n) not in map(name_key, d["names"]):
+                    d["names"].append(n)
+            if f["kind"]:
+                d["kinds"][f["kind"]] += 1
+            if f["provider"]:
+                d["providers"][f["provider"]] += 1
+            d["receiver"] |= f["receiver"]
+            if f["boot"] and f["boot"] != f["id"]:
+                d["boot"].add(f["boot"])
+            d["placeholder"] &= f["placeholder"]
+
+    devices = []
+    for dev_id, d in sorted(merged.items()):
+        if d["placeholder"]:
+            continue
+        if d["receiver"]:
+            kind = "receiver"
+        elif d["kinds"]:
+            kind = KINDS.get(d["kinds"].most_common(1)[0][0], "device")
+        else:
+            kind = "device"
+        devices.append(
+            {
+                "id": dev_id,
+                "name": " / ".join(d["names"][:3]) or f"ATK device {dev_id}",
+                "kind": kind,
+                "provider": d["providers"].most_common(1)[0][0].lower() if d["providers"] else "",
+                "boot": sorted(d["boot"]),
+            }
+        )
+    known = {d["id"] for d in devices}
+    devices += [dict(e, boot=[]) for e in EXTRA if e["id"] not in known]
+    return sorted(devices, key=lambda d: d["id"])
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (omarchy-atk-hub)"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def download_bundle(cache):
+    """(hub version, [file texts]) of the live hub, crawling lazy chunks."""
+    html = fetch(HUB)
+    m = re.search(r'src="(https://[^"]+/production/([\d.]+)/static/)(index-[\w-]+\.js)"', html)
+    if not m:
+        sys.exit("sync-devices: hub page changed, no index-*.js script found")
+    base, version, entry = m.groups()
+    files, queue = {}, [entry]
+    while queue:
+        name = queue.pop()
+        if name in files:
+            continue
+        cached = cache / name if cache else None
+        if cached and cached.exists():
+            text = cached.read_text("utf-8", "replace")
+        else:
+            text = fetch(base + name)
+            if cached:
+                cached.write_text(text, "utf-8")
+        files[name] = text
+        queue += [n for n in re.findall(r'"\./([\w.-]+\.js)"', text) if n not in files]
+    print(f"hub {version}: {len(files)} files", file=sys.stderr)
+    return version, [files[n] for n in sorted(files)]
+
+
+def render_catalog(version, devices):
+    rows = ",\n".join("  " + json.dumps(d, ensure_ascii=False) for d in devices)
+    return f'{{\n "hub": "{version}",\n "devices": [\n{rows}\n ]\n}}\n'
+
+
+def all_ids(devices):
+    return sorted({d["id"] for d in devices} | {b for d in devices for b in d["boot"]})
+
+
+def render_policy(devices):
+    rows = ",\n".join(
+        f'        {{ "vendor_id": {int(v, 16)}, "product_id": {int(p, 16)} }}'
+        for v, p in (i.split(":") for i in all_ids(devices))
+    )
+    urls = ", ".join(f'"{u}"' for u in HUB_ORIGINS)
+    return (
+        '{\n  "WebHidAllowDevicesForUrls": [\n    {\n'
+        f'      "urls": [{urls}],\n      "devices": [\n{rows}\n      ]\n    }}\n  ]\n}}\n'
+    )
+
+
+def render_rule(devices):
+    names = {d["id"]: d["name"] for d in devices}
+    for d in devices:
+        for b in d["boot"]:
+            names.setdefault(b, f"{d['name']} (bootloader)")
+    lines = [
+        "# ATK peripherals: hidraw access for the logged-in seat user.",
+        "# Generated by tools/sync-devices.py from devices.json; do not edit.",
+        "# uaccess is processed by 73-seat-late.rules, so this file must sort BEFORE 73:",
+        "# a 99- rule would set the tag after ACLs were applied and grant nothing.",
+        "",
+        f"# Vendor {ATK_VENDOR} is ATK's own: every device.",
+        f'SUBSYSTEM=="hidraw", ATTRS{{idVendor}}=="{ATK_VENDOR}", MODE="0660", TAG+="uaccess"',
+        "",
+        "# Vendor IDs shared with other brands: only the listed ATK products.",
+    ]
+    for dev_id in all_ids(devices):
+        vid, pid = dev_id.split(":")
+        if vid == ATK_VENDOR:
+            continue
+        lines += [
+            f"# {names[dev_id]}",
+            f'SUBSYSTEM=="hidraw", ATTRS{{idVendor}}=="{vid}", ATTRS{{idProduct}}=="{pid}", '
+            'MODE="0660", TAG+="uaccess"',
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--render", action="store_true", help="regenerate policy + rule only")
+    mode.add_argument("--check", action="store_true", help="fail if policy/rule are stale")
+    ap.add_argument("--cache", type=Path, help="directory to cache downloaded bundle files")
+    args = ap.parse_args()
+
+    if args.render or args.check:
+        devices = json.loads(CATALOG.read_text())["devices"]
+    else:
+        if args.cache:
+            args.cache.mkdir(parents=True, exist_ok=True)
+        version, sources = download_bundle(args.cache)
+        devices = build_catalog(sources)
+        CATALOG.write_text(render_catalog(version, devices))
+
+    outputs = {POLICY: render_policy(devices), RULE: render_rule(devices)}
+    if args.check:
+        stale = [p for p, text in outputs.items() if p.read_text() != text]
+        for p in stale:
+            print(f"{p.relative_to(ROOT)} is out of date: run tools/sync-devices.py --render")
+        sys.exit(1 if stale else 0)
+    for path, text in outputs.items():
+        path.write_text(text)
+    kinds = collections.Counter(d["kind"] for d in devices)
+    print(f"{len(devices)} devices ({dict(kinds)}), {len(all_ids(devices))} policy IDs")
+
+
+if __name__ == "__main__":
+    main()

@@ -14,16 +14,8 @@ Panel {
 
   // ---- device state (fed by the probe process) ----
   property bool probeOk: true
-  property string access: "ok"               // ok | denied
-  property string keyboardState: "missing"   // connected | bootloader | missing
-  property string keyboardName: ""
-  property string dongleState: "missing"     // present | missing
-  property string mouseState: "asleep"       // awake | asleep
-  property string mouseFw: ""                // "" = not readable
-  property string mouseLatestFw: ""
-  property string dongleFw: ""
-  property int mouseBattery: -1              // -1 = not readable
-  property bool mouseUpdate: false
+  property string access: "ok"   // ok | denied
+  property var devices: []       // one entry per connected device, see atk-hub-probe
   property string lastProbe: ""
   property bool probePending: false
   property real contentImplicitHeight: 0
@@ -32,15 +24,15 @@ Panel {
   readonly property string probePath:
     decodeURIComponent(Qt.resolvedUrl("atk-hub-probe").toString().replace(/^file:\/\//, ""))
 
-  readonly property int deviceCount:
-    (keyboardState !== "missing" ? 1 : 0) + (mouseState === "awake" ? 1 : 0)
+  readonly property var flashing: devices.find(d => d.state === "bootloader")
+  readonly property var outdated: devices.find(d => d.mouseUpdate)
 
   // One banner at most, most urgent first.
   readonly property string notice:
     !probeOk ? "probeFailed"
     : access === "denied" ? "denied"
-    : keyboardState === "bootloader" ? "flashing"
-    : mouseUpdate ? "mouseUpdate"
+    : flashing ? "flashing"
+    : outdated ? "mouseUpdate"
     : ""
   readonly property bool noticeIsError: notice === "probeFailed" || notice === "denied"
 
@@ -66,8 +58,8 @@ Panel {
     switch (notice) {
     case "probeFailed": return strings.t("notice.probeFailed")
     case "denied": return strings.t("notice.denied")
-    case "flashing": return strings.t("notice.flashing")
-    case "mouseUpdate": return strings.t("notice.mouseUpdate").arg(mouseLatestFw)
+    case "flashing": return strings.t("notice.flashing").arg(flashing.name)
+    case "mouseUpdate": return strings.t("notice.mouseUpdate").arg(outdated.mouseLatestFw)
     }
     return ""
   }
@@ -77,21 +69,24 @@ Panel {
     case "probeFailed": return strings.t("notice.probeFailedSub")
     case "denied": return strings.t("notice.deniedSub")
     case "flashing": return strings.t("notice.flashingSub")
-    case "mouseUpdate": return strings.t("notice.mouseUpdateSub").arg(mouseFw)
+    case "mouseUpdate": return strings.t("notice.mouseUpdateSub").arg(outdated.mouseFw)
     }
     return ""
   }
 
-  function keyboardSubtitle() {
-    if (keyboardState === "connected") return strings.t("kb.wired")
-    if (keyboardState === "bootloader") return strings.t("kb.bootloader")
-    return strings.t("kb.missing")
+  function deviceStatus(d) {
+    if (d.state === "bootloader") return "warn"
+    return d.mouseState === "asleep" ? "off" : "ok"
   }
 
-  function mouseSubtitle() {
-    if (dongleState !== "present") return strings.t("mouse.noReceiver")
-    const receiver = dongleFw !== "" ? " · " + strings.t("mouse.receiver").arg(dongleFw) : ""
-    return (mouseState === "awake" ? strings.t("mouse.link") : strings.t("mouse.asleep")) + receiver
+  function deviceSubtitle(d) {
+    if (d.state === "bootloader") return strings.t("device.updateMode")
+    const parts = [strings.t("kind." + d.kind)]
+    if (d.kind === "keyboard") parts.push(strings.t("keyboard.firmware"))
+    if (d.receiverFw !== "") parts.push(strings.t("receiver.firmware").arg(d.receiverFw))
+    if (d.mouseState === "awake") parts.push(strings.t("receiver.mouseAwake"))
+    if (d.mouseState === "asleep") parts.push(strings.t("receiver.mouseAsleep"))
+    return parts.join(" · ")
   }
 
   ShellIpc {
@@ -108,15 +103,7 @@ Panel {
         try {
           const s = JSON.parse(text.trim())
           root.access = s.access
-          root.keyboardState = s.keyboardState
-          root.keyboardName = s.keyboardName
-          root.dongleState = s.dongleState
-          root.mouseState = s.mouseState
-          root.mouseFw = s.mouseFw
-          root.mouseLatestFw = s.mouseLatestFw
-          root.dongleFw = s.dongleFw
-          root.mouseBattery = s.mouseBattery
-          root.mouseUpdate = s.mouseUpdate
+          root.devices = s.devices
           root.probeOk = true
         } catch (e) {
           console.warn("jacob.atk-hub: unreadable probe output:", e)
@@ -366,7 +353,7 @@ Panel {
         PanelHero {
           width: parent.width
           title: strings.t("panel.title")
-          meta: strings.t("panel.connected").arg(root.deviceCount)
+          meta: strings.t("panel.connected").arg(root.devices.length)
                 + (root.lastProbe ? " · " + strings.t("panel.checked").arg(root.lastProbe) : "")
           iconComponent: heroMarkComponent
         }
@@ -385,25 +372,32 @@ Panel {
           onAction: root.openHubFirmware()
         }
 
-        DeviceCard {
-          status: root.keyboardState === "connected" ? "ok"
-                : root.keyboardState === "bootloader" ? "warn" : "off"
-          title: root.keyboardName !== "" ? root.keyboardName : strings.t("kb.default")
-          subtitle: root.keyboardSubtitle()
+        Text {
+          width: parent.width
+          visible: root.devices.length === 0
+          textFormat: Text.PlainText
+          text: strings.t("panel.empty")
+          color: Commons.Color.muted
+          font.pixelSize: Style.font.caption
         }
 
-        DeviceCard {
-          status: root.mouseState === "awake" ? "ok" : "off"
-          title: strings.t("mouse.default")
-          subtitle: root.mouseSubtitle()
-          badge: root.mouseState === "awake" && root.mouseFw !== ""
-                 ? root.mouseFw + (root.mouseUpdate ? " ⬆" : " ✓") : ""
-          badgeTone: root.mouseUpdate ? Commons.Color.warning : Commons.Color.success
+        Repeater {
+          model: root.devices
+          DeviceCard {
+            id: deviceCard
+            required property var modelData
+            status: root.deviceStatus(modelData)
+            title: modelData.name
+            subtitle: root.deviceSubtitle(modelData)
+            badge: modelData.mouseFw !== ""
+                   ? modelData.mouseFw + (modelData.mouseUpdate ? " ⬆" : " ✓") : ""
+            badgeTone: modelData.mouseUpdate ? Commons.Color.warning : Commons.Color.success
 
-          BatteryRow {
-            visible: root.mouseState === "awake" && root.mouseBattery >= 0
-            percent: root.mouseBattery
-            label: strings.t("mouse.battery")
+            BatteryRow {
+              visible: deviceCard.modelData.battery >= 0
+              percent: deviceCard.modelData.battery
+              label: strings.t("receiver.battery")
+            }
           }
         }
 

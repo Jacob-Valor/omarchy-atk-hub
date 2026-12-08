@@ -2,8 +2,9 @@
 # omarchy:summary=Verify ATK hidraw ACLs, udev rule and WebHID policy state
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=lib/common.sh
-source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
+source "$ROOT/lib/common.sh"
 require_linux
 
 PASS=0; FAIL=0
@@ -20,11 +21,25 @@ else
   bad "udev rule missing ($RULE_DST) — run ./install.sh"
 fi
 
-# 2. every ATK hidraw node is tagged uaccess and grants the current user rw
+# 2. every ATK hidraw node is tagged uaccess and grants the current user rw.
+# ATK nodes: vendor 373b, plus the exact IDs the rule lists for shared vendors.
+mapfile -t SHARED_IDS < <(sed -nE \
+  's/.*idVendor\}=="([0-9a-f]{4})", ATTRS\{idProduct\}=="([0-9a-f]{4})".*/\1:\2/p' \
+  "$ROOT/rules/71-atk-hidraw.rules")
+is_atk() {
+  local id
+  [[ ${1%%:*} == 373b ]] && return 0
+  for id in "${SHARED_IDS[@]}"; do [[ $id == "$1" ]] && return 0; done
+  return 1
+}
+
 found=0
 for dev in /sys/class/hidraw/hidraw*; do
   [[ -r $dev/device/uevent ]] || continue
-  grep -q '^HID_ID=0003:0000373B:' "$dev/device/uevent" || continue
+  hid="$(sed -n 's/^HID_ID=//p' "$dev/device/uevent")"   # 0003:0000373B:000011C0
+  [[ ${#hid} -eq 22 ]] || continue
+  id="${hid:9:4}:${hid:18:4}"
+  is_atk "${id,,}" || continue
   found=1
   node="$(basename "$dev")"
   tags="$(udevadm info "/dev/$node" 2>/dev/null || true)"
