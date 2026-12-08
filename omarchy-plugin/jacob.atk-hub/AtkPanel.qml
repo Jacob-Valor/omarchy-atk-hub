@@ -38,6 +38,10 @@ Panel {
     Math.max(5, Math.min(300, Number(setting("refreshIntervalSec", 15)) || 15))
   readonly property bool lowBatteryWarning: setting("lowBatteryWarning", true) === true
   readonly property bool hideWhenEmpty: setting("hideWhenEmpty", false) === true
+  readonly property bool showBatteryInBar: setting("showBatteryInBar", false) === true
+  // lowest mouse battery among connected receivers, -1 when none reports one
+  readonly property int barBattery: devices.reduce(
+    (low, d) => d.battery >= 0 && (low < 0 || d.battery < low) ? d.battery : low, -1)
   // With the popup closed, only the battery warning needs to look (hotplug
   // events cover the rest), so that is the only background check.
   readonly property int backgroundIntervalSec: 300
@@ -137,12 +141,18 @@ Panel {
     return s.indexOf("%1") >= 0 ? s.arg(value) : s
   }
 
+  // WebHID only exists in Chromium-based browsers: omarchy-launch-webapp opens
+  // the hub in one (as an app window) even when the default browser is Firefox.
+  function openHubAt(url) {
+    Quickshell.execDetached(["omarchy-launch-webapp", url])
+  }
+
   function openHub() {
-    if (root.bar) root.bar.run("xdg-open https://hub.atk.pro/")
+    openHubAt("https://hub.atk.pro/")
   }
 
   function openHubFirmware() {
-    if (root.bar) root.bar.run("xdg-open https://hub.atk.pro/?tab=firmware")
+    openHubAt("https://hub.atk.pro/?tab=firmware")
   }
 
   function noticeTitle() {
@@ -270,6 +280,9 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     tooltipText: strings.t("tooltip")
+    // like Omarchy's power widget: a label beside the icon, not on a vertical bar
+    labelText: root.showBatteryInBar && root.barBattery >= 0 && !vertical
+      ? Commons.I18n.formatNumber(root.barBattery) + "%" : ""
     iconComponent: Component {
       Item {
         AtkMark {

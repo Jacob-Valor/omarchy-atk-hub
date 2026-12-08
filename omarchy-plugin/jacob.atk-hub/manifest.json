@@ -21,7 +21,8 @@
     "defaults": {
       "refreshIntervalSec": 15,
       "lowBatteryWarning": true,
-      "hideWhenEmpty": false
+      "hideWhenEmpty": false,
+      "showBatteryInBar": false
     },
     "schema": [
       {
@@ -43,6 +44,12 @@
         "key": "hideWhenEmpty",
         "type": "boolean",
         "label": "Hide the bar icon when no ATK device is connected",
+        "defaultValue": false
+      },
+      {
+        "key": "showBatteryInBar",
+        "type": "boolean",
+        "label": "Show the mouse battery percentage next to the bar icon",
         "defaultValue": false
       }
     ]

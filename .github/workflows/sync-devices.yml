@@ -1,0 +1,44 @@
+name: sync devices
+
+# Weekly: fetch hub.atk.pro, regenerate the device list, policies and rules,
+# and open a pull request when ATK added or changed devices. sync-devices.py
+# refuses a list that looks broken (a change in the hub's code), which fails
+# this job instead of proposing it.
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - name: fetch the hub's device list
+        id: sync
+        run: |
+          uv run tools/sync-devices.py | tee sync.log
+          echo "summary=$(head -n 1 sync.log)" >> "$GITHUB_OUTPUT"
+          rm sync.log
+          # a new hub version with the same devices is not worth a pull request
+          if git diff --quiet -I '^ "hub": ' -- .; then git checkout -- .; fi
+      - name: tests on the new list
+        run: uv run python -m unittest discover -s tests
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: sync-devices
+          delete-branch: true
+          commit-message: "devices: sync with hub.atk.pro"
+          title: "devices: sync with hub.atk.pro (${{ steps.sync.outputs.summary }})"
+          body: |
+            Weekly sync of the ATK device list from hub.atk.pro by `tools/sync-devices.py`:
+            `${{ steps.sync.outputs.summary }}`.
+
+            Regenerated: `devices.json`, both WebHID policies and both udev rules.
+            Unit tests passed on the new list. Review the diff, then merge.

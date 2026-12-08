@@ -118,6 +118,10 @@ hub's code would produce: one missing a hardware-verified device (`101b`,
 `1119`, `11c0`), with fewer than 300 devices, or more than 10% shorter than the
 current one. `--force` writes it anyway.
 
+A weekly GitHub Actions job (`sync-devices.yml`) does this and opens a pull
+request when ATK added or changed devices; a new hub version with the same
+devices opens none.
+
 ### Chromium notice
 
 Chrome/Chromium will show a *"Your browser is managed by your organization"*
@@ -158,7 +162,9 @@ version / latest version.
 Click the bolt for a popup with one card per connected ATK device: its model
 name and kind, a status dot, and for CompX wireless receivers the receiver
 firmware, the mouse's firmware and a battery bar. Right-click opens
-`hub.atk.pro`. A banner at the top, and the bolt's urgent color, flag the one
+`hub.atk.pro` (as do the panel's buttons) through `omarchy-launch-webapp`, so it
+opens in a Chromium-based browser even when the default browser is Firefox,
+which has no WebHID. A banner at the top, and the bolt's urgent color, flag the one
 thing that needs you, most urgent first: probe failure, missing device access
 (run `install.sh`), a device in update mode (don't unplug), or a newer mouse
 firmware. In the popup, j/k or the arrow keys walk the buttons, Enter presses
@@ -186,6 +192,7 @@ the work and the others mirror it.
 | Check interval while the panel is open | 15 s | 5–300 s |
 | Low-battery notification | on | at 20% and 10% (critical), once per drop, through `omarchy-notification-send` |
 | Hide the bar icon when no ATK device is connected | off | it reappears on plug-in |
+| Show the mouse battery next to the bar icon | off | the lowest battery among connected receivers, like Omarchy's power widget |
 
 The probe recognises devices from `devices.json` and needs the ACLs from the
 udev rule. It only opens hidraw nodes of ATK devices and only sends commands to
@@ -258,8 +265,9 @@ states (update, asleep, no access, update mode, empty, probe crash). Each shot
 runs two bars, as on two monitors, and also checks that only one hotplug
 watcher starts, that a hotplug event and the second bar's refresh both reach
 the probe, that the second bar mirrors the first, and that a 9% battery sends
-exactly one notification. CI runs it on every push and weekly, so a change in
-Omarchy's shell API shows up there.
+exactly one notification, and that "Open hub" launches `omarchy-launch-webapp`.
+It then runs `omarchy plugin validate`, Omarchy's own manifest check. CI runs
+it on every push and weekly, so a change in Omarchy's shell API shows up there.
 
 ## License
 

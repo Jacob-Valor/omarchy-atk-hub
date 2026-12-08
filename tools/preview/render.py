@@ -12,7 +12,8 @@ quickshell/) and KeyboardPanel, which needs a Wayland layer-shell window.
 
   uv run --group preview tools/preview/render.py            # PNGs in preview-out/
   uv run --group preview tools/preview/render.py --check    # also fail on any QML
-                                                            # warning or wrong state
+                                                            # warning, wrong state, or
+                                                            # `omarchy plugin validate` error
 """
 
 import argparse
@@ -58,10 +59,12 @@ Window {{
     x: 16; y: 3
     Component.onCompleted: panel.open()
   }}
-  // a second bar, as on a second monitor: must mirror the first, not probe
+  // a second bar, as on a second monitor: must mirror the first, not probe.
+  // It shows the battery in the bar, so that label's code runs too.
   Plugin.AtkPanel {{
     objectName: "atkPanel2"
     x: 1000; y: 3
+    settings: ({{ showBatteryInBar: true }})
   }}
 }}
 """
@@ -85,7 +88,8 @@ def omarchy_checkout(path, ref):
             ],
             check=True,
         )
-        subprocess.run(["git", "-C", str(path), "sparse-checkout", "set", "shell"], check=True)
+    # shell/: the code the panel runs on; bin/: omarchy-plugin-validate
+    subprocess.run(["git", "-C", str(path), "sparse-checkout", "set", "shell", "bin"], check=True)
     return path
 
 
@@ -124,7 +128,7 @@ def render_one(shot, work, out):
     from PySide6.QtQuick import QQuickWindow
 
     scenario, want_notice, want_count, want_notifications = SHOTS[shot]
-    probe_runs, watchers, notifications = [], [], []
+    probe_runs, watchers, notifications, launched = [], [], [], []
 
     class Bridge(QObject):
         @Slot(str, result=str)
@@ -163,8 +167,11 @@ def render_one(shot, work, out):
 
         @Slot("QVariantList")
         def exec(self, cmd):
-            if cmd and str(cmd[0]) == "omarchy-notification-send":
-                notifications.append([str(c) for c in cmd])
+            cmd = [str(c) for c in cmd]
+            if cmd and cmd[0] == "omarchy-notification-send":
+                notifications.append(cmd)
+            else:
+                launched.append(cmd)
 
     logs = []
 
@@ -217,6 +224,10 @@ def render_one(shot, work, out):
                 problems.append(
                     f"{len(notifications)} notifications, expected {want_notifications}"
                 )
+            # the hub must open in a Chromium-based browser (WebHID), not xdg-open
+            QMetaObject.invokeMethod(panel, "openHub")
+            if launched != [["omarchy-launch-webapp", "https://hub.atk.pro/"]]:
+                problems.append(f"Open hub launched {launched}")
             app.quit()
 
         QTimer.singleShot(900, poke)
@@ -272,6 +283,11 @@ def main():
             if r.returncode:
                 failed.append(shot)
     print(f"PNGs in {args.out}")
+    # Omarchy's own manifest check, the one `omarchy plugin add` runs
+    r = subprocess.run(["bash", str(omarchy / "bin" / "omarchy-plugin-validate"), str(PLUGIN)])
+    print(f"{'FAIL' if r.returncode else 'ok  '} omarchy plugin validate")
+    if r.returncode:
+        failed.append("omarchy plugin validate")
     if args.check and failed:
         sys.exit(1)
 
