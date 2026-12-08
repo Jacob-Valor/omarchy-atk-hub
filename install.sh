@@ -1,14 +1,15 @@
 #!/bin/bash
 # omarchy:summary=Enable ATK peripherals (keyboard, mouse, 8K dongle) for WebHID/hub.atk.pro
 # omarchy:requires-sudo=true
+#
+# Run as your user (`./install.sh`, escalates with sudo for /etc) or as
+# `sudo ./install.sh`; either way the Omarchy plugin lands in your home.
 
 set -euo pipefail
 
-RULE_SRC="$(cd "$(dirname "$0")" && pwd)/rules/71-atk-hidraw.rules"
-POLICY_SRC="$(cd "$(dirname "$0")" && pwd)/policies/atk-webhid.json"
-RULE_DST=/etc/udev/rules.d/71-atk-hidraw.rules
-CHROME_DST=/etc/opt/chrome/policies/managed/atk-webhid.json
-CHROMIUM_DST=/etc/chromium/policies/managed/atk-webhid.json
+SRC="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/browsers.sh
+source "$SRC/lib/browsers.sh"
 
 NO_POLICY=0
 UNINSTALL=0
@@ -23,76 +24,103 @@ for arg in "$@"; do
   esac
 done
 
+# Root work goes through $SUDO; user files are written as the invoking user so
+# nothing in $HOME ends up owned by root.
+if (( EUID == 0 )); then
+  SUDO=()
+  TARGET_USER="${SUDO_USER:-}"
+  [[ $TARGET_USER == root ]] && TARGET_USER=""
+else
+  SUDO=(sudo)
+  TARGET_USER="$USER"
+fi
+
+as_user() {
+  if (( EUID == 0 )); then sudo -u "$TARGET_USER" -- "$@"; else "$@"; fi
+}
+
+PLUGIN_DIR=""
+LEGACY_PROBE_LINK=""
+if [[ -n $TARGET_USER ]]; then
+  TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+  if (( EUID == 0 )); then CONFIG_HOME="$TARGET_HOME/.config"
+  else CONFIG_HOME="${XDG_CONFIG_HOME:-$TARGET_HOME/.config}"; fi
+  [[ -d $CONFIG_HOME/omarchy ]] && PLUGIN_DIR="$CONFIG_HOME/omarchy/plugins/$PLUGIN_ID"
+  # older versions symlinked the probe into ~/.local/bin
+  LEGACY_PROBE_LINK="$TARGET_HOME/.local/bin/atk-hub-probe"
+fi
+
+reload_udev() {
+  "${SUDO[@]}" udevadm control --reload-rules
+  "${SUDO[@]}" udevadm trigger --action=change --subsystem-match=hidraw
+}
+
+remove_legacy_link() {
+  if [[ -n $LEGACY_PROBE_LINK && -L $LEGACY_PROBE_LINK ]]; then
+    as_user rm -f "$LEGACY_PROBE_LINK"
+  fi
+}
+
+if (( UNINSTALL )); then
+  "${SUDO[@]}" rm -f "$RULE_DST"
+  for entry in "${BROWSER_POLICIES[@]}"; do
+    "${SUDO[@]}" rm -f "${entry#*:}/$POLICY_FILE"
+  done
+  reload_udev
+  [[ -n $PLUGIN_DIR ]] && as_user rm -rf "$PLUGIN_DIR"
+  remove_legacy_link
+  echo "atk-hub removed (replug devices to drop leftover ACLs)"
+  exit 0
+fi
+
 if [[ ! -e /sys/class/hidraw ]]; then
   echo "no hidraw subsystem on this kernel; nothing to do" >&2
   exit 1
 fi
 
-STAGE="$(mktemp -d)"
-cleanup() { rm -rf "$STAGE"; }
-trap cleanup EXIT
+installed=()
 
-if (( UNINSTALL )); then
-  cat > "$STAGE/uninstall.sh" <<EOF
-#!/bin/sh
-rm -f "$RULE_DST" "$CHROME_DST" "$CHROMIUM_DST"
-udevadm control --reload-rules
-udevadm trigger --action=change --subsystem-match=hidraw
-EOF
-  chmod +x "$STAGE/uninstall.sh"
-  pkexec "$STAGE/uninstall.sh"
-  echo "atk-hub removed (replug devices to drop leftover ACLs)"
-  exit 0
-fi
+# 1. udev rule: hidraw nodes accessible to the logged-in seat user
+"${SUDO[@]}" install -D -m 0644 "$SRC/rules/71-atk-hidraw.rules" "$RULE_DST"
+installed+=("$RULE_DST")
 
-# 1. udev rule: readable hidraw nodes for the logged-in seat user
-install -D -m 0644 "$RULE_SRC" "$STAGE/atk-rule.tmp"
-
-# 2. WebHID policy for Chrome and Chromium (skippable with --no-policy)
+# 2. WebHID policy for every installed Chromium-based browser
 if (( NO_POLICY )); then
-  echo "policy skipped (--no-policy): you will need to click 'Add Device' and"
-  echo "pick each device once in the hub's WebHID chooser"
-  cat > "$STAGE/install.sh" <<EOF
-#!/bin/sh
-install -D -m 0644 "$STAGE/atk-rule.tmp" "$RULE_DST"
-udevadm control --reload-rules
-udevadm trigger --action=change --subsystem-match=hidraw
-EOF
+  echo "policy skipped (--no-policy): click 'Add Device' in the hub and pick"
+  echo "each device once per browser profile"
 else
-  install -D -m 0644 "$POLICY_SRC" "$STAGE/atk-policy.tmp"
-  cat > "$STAGE/install.sh" <<EOF
-#!/bin/sh
-install -D -m 0644 "$STAGE/atk-rule.tmp" "$RULE_DST"
-install -D -m 0644 "$STAGE/atk-policy.tmp" "$CHROME_DST"
-install -D -m 0644 "$STAGE/atk-policy.tmp" "$CHROMIUM_DST"
-udevadm control --reload-rules
-udevadm trigger --action=change --subsystem-match=hidraw
-EOF
-fi
-chmod +x "$STAGE/install.sh"
-pkexec "$STAGE/install.sh"
-
-# 2b. Omarchy shell plugin (optional, only if the shell is present)
-INVOKER_HOME="$(getent passwd "${SUDO_USER:-$USER}" 2>/dev/null | cut -d: -f6)"
-INVOKER_HOME="${INVOKER_HOME:-$HOME}"
-OMARCHY_PLUGIN_DIR="${XDG_CONFIG_HOME:-$INVOKER_HOME/.config}/omarchy/plugins"
-if [[ -d "${XDG_CONFIG_HOME:-$INVOKER_HOME/.config}/omarchy" ]]; then
-  mkdir -p "$OMARCHY_PLUGIN_DIR" "$INVOKER_HOME/.local/bin"
-  cp -r "$(dirname "$0")/omarchy-plugin/jacob.atk-hub" "$OMARCHY_PLUGIN_DIR/"
-  chown -R "${SUDO_USER:-$USER}" "$OMARCHY_PLUGIN_DIR" "$INVOKER_HOME/.local/bin"
-  ln -sf "$OMARCHY_PLUGIN_DIR/jacob.atk-hub/atk-hub-probe" "$INVOKER_HOME/.local/bin/atk-hub-probe"
+  for entry in "${BROWSER_POLICIES[@]}"; do
+    command -v "${entry%%:*}" >/dev/null || continue
+    dst="${entry#*:}/$POLICY_FILE"
+    "${SUDO[@]}" install -D -m 0644 "$SRC/policies/$POLICY_FILE" "$dst"
+    installed+=("$dst")
+  done
+  if (( ${#installed[@]} == 1 )); then
+    echo "warning: no supported browser found; WebHID policy not installed" >&2
+    echo "         (see policies/atk-webhid.chromium.md to place it by hand)" >&2
+  fi
 fi
 
-# 3. report what the kernel sees, so unknown PIDs are visible
+reload_udev
+
+# 3. Omarchy shell plugin (only if Omarchy's config dir exists)
+if [[ -n $PLUGIN_DIR ]]; then
+  as_user mkdir -p "$(dirname "$PLUGIN_DIR")"
+  as_user rm -rf "$PLUGIN_DIR"
+  as_user cp -r "$SRC/omarchy-plugin/$PLUGIN_ID" "$PLUGIN_DIR"
+  remove_legacy_link
+  installed+=("$PLUGIN_DIR")
+fi
+
 echo
 echo "installed:"
-echo "  $RULE_DST"
-if (( ! NO_POLICY )); then
-  echo "  $CHROME_DST"
-  echo "  $CHROMIUM_DST"
-fi
+printf '  %s\n' "${installed[@]}"
 echo
 echo "ATK devices found (add any missing PID to the policy):"
-lsusb -d 373b: 2>/dev/null || echo "  (none connected right now)"
+if command -v lsusb >/dev/null; then
+  lsusb -d 373b: 2>/dev/null || echo "  (none connected right now)"
+else
+  echo "  (lsusb not installed; run tools/verify.sh)"
+fi
 echo
-echo "restart your Chromium-based browser, then open https://hub.atk.pro/"
+echo "restart your browser, then open https://hub.atk.pro/"

@@ -1,0 +1,12 @@
+# shellcheck shell=bash
+# Chromium-based browsers that read managed policies: "<command>:<policy dir>".
+# Sourced by install.sh and tools/verify.sh.
+BROWSER_POLICIES=(
+  "google-chrome-stable:/etc/opt/chrome/policies/managed"
+  "chromium:/etc/chromium/policies/managed"
+  "brave:/etc/brave/policies/managed"
+  "microsoft-edge-stable:/etc/opt/edge/policies/managed"
+)
+POLICY_FILE=atk-webhid.json
+RULE_DST=/etc/udev/rules.d/71-atk-hidraw.rules
+PLUGIN_ID=jacob.atk-hub
