@@ -3,13 +3,17 @@
 Run: python3 -m unittest discover -s tests
 """
 
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
+import runpy
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the shipped plugin dir
 
@@ -564,6 +568,142 @@ class ProbeTest(unittest.TestCase):
         devices, boots = probe.load_catalog()
         self.assertIn("373b:101b", devices)
         self.assertEqual([d["id"] for d in boots["373b:2177"]], ["373b:11c0"])
+
+    def test_malformed_uevent_and_missing_device_are_skipped(self):
+        os.makedirs(os.path.join(self.sysfs, "hidraw1", "device"))
+        with open(os.path.join(self.sysfs, "hidraw1", "device", "uevent"), "w") as f:
+            f.write("HID_ID=garbage\n")
+        os.makedirs(os.path.join(self.sysfs, "hidraw2"))  # no device/uevent at all
+        os.makedirs(os.path.join(self.sysfs, "hidraw3", "device"))
+        with open(os.path.join(self.sysfs, "hidraw3", "device", "uevent"), "w") as f:
+            f.write("DRIVER=hid-generic\n")  # no HID_ID line
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80)
+        self.assertEqual(list(self.devices()), ["373b:101b"])
+
+    def test_short_memory_read_is_not_used(self):
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80)
+        self.replies[("hidraw4", probe.CMD_READ_FLASH, 0)] = bytes([8, 8, 0, 0, 0, 6, 0x40, 0x15])
+        self.assertEqual(self.devices()["373b:101b"]["pollingRate"], 0)
+
+    def test_unanswered_dpi_read_gives_no_dpi(self):
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80)
+        del self.replies[("hidraw4", probe.CMD_READ_FLASH, 0x000C)]
+        d = self.devices()["373b:101b"]
+        self.assertEqual((d["dpiStage"], d["dpi"]), (2, 0))
+
+    def test_paw3955_stage_with_a_wrong_check_byte_gives_no_dpi(self):
+        self.add("hidraw4", DONGLE)
+        self.replies = awake_mouse("hidraw4", (3, 1), 80, who=(4, 1))
+        self.replies[("hidraw4", probe.CMD_READ_FLASH, 0x1B06)] = flash_reply([1, 2, 3, 4, 0, 0])
+        d = self.devices()["373b:101b"]
+        self.assertEqual((d["mouseName"], d["dpi"]), ("Mouse 3955", 0))
+
+    def test_wired_mouse_with_a_table_sensor_gives_stage_but_no_dpi(self):
+        self.add("hidraw9", "0003:0000373B:00002005")  # PAW3311
+        self.replies = wired_mouse("hidraw9", (1, 0), 70)
+        d = self.devices()["373b:2005"]
+        self.assertEqual((d["mouseFw"], d["dpiStage"], d["dpi"]), ("V1.00", 2, 0))
+        self.assertNotIn(("hidraw9", probe.CMD_READ_FLASH, 0x000C, 8), self.calls)
+
+    def test_wired_mouse_answering_nothing_shows_nothing(self):
+        self.add("hidraw9", "0003:0000373B:00001119")
+        d = self.devices()["373b:1119"]
+        self.assertEqual((d["mouseFw"], d["battery"], d["dpi"]), ("", -1, 0))
+
+    def test_via_keyboard_answering_nothing_shows_no_firmware(self):
+        self.add("hidraw4", KEYBOARD, descriptor=VIA_DESCRIPTOR)
+        self.assertEqual(self.devices()["373b:11c0"]["firmware"], "")
+        self.assertEqual(self.calls, [("hidraw4", "via", 0, 0)])
+
+    def test_raw_dump_leaves_other_devices_alone(self):
+        self.add("hidraw2", UNKNOWN_ATK)
+        self.assertEqual(probe.raw_dump(), [])
+        self.assertEqual(self.queried, set())
+
+    def run_as_command(self, *args):
+        """The probe as the panel and tools/report.sh run it."""
+        out = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", [PROBE, *args]),
+            mock.patch("glob.glob", return_value=[]),  # no hidraw nodes
+            contextlib.redirect_stdout(out),
+        ):
+            runpy.run_path(PROBE, run_name="__main__")
+        return out.getvalue()
+
+    def test_command_prints_json(self):
+        state = json.loads(self.run_as_command())
+        self.assertEqual((state["devices"], state["updateAvailable"]), ([], False))
+
+    def test_command_raw_with_nothing_connected(self):
+        self.assertEqual(self.run_as_command("--raw"), "no CompX device connected\n")
+
+
+class ExchangeTest(unittest.TestCase):
+    """The only code that touches /dev/hidraw, with the system calls faked."""
+
+    def exchange(self, reads=(), ready=True, open_error=None, write_error=None, clock=None):
+        reads = list(reads)
+
+        def read(fd, size):
+            item = reads.pop(0)
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+        self.write, self.close = mock.Mock(side_effect=write_error), mock.Mock()
+        with (
+            mock.patch.object(probe.os, "open", side_effect=open_error, return_value=7),
+            mock.patch.object(probe.os, "write", self.write),
+            mock.patch.object(probe.os, "read", side_effect=read),
+            mock.patch.object(probe.os, "close", self.close),
+            mock.patch.object(probe.select, "select", return_value=([7] if ready else [], [], [])),
+            mock.patch.object(probe.time, "sleep"),
+            mock.patch.object(probe.time, "monotonic", side_effect=clock or (lambda: 0.0)),
+        ):
+            return probe.exchange("/dev/hidraw4", b"ask", lambda r: r == b"yes", 1.0)
+
+    def test_first_accepted_reply_is_returned(self):
+        # another program's report, then nothing to read yet, then the answer
+        self.assertEqual(self.exchange([b"other", BlockingIOError(), b"yes"]), b"yes")
+        self.write.assert_called_once_with(7, b"ask")
+        self.close.assert_called_once_with(7)
+
+    def test_no_answer_in_time(self):
+        self.assertIsNone(self.exchange(ready=False))
+        self.close.assert_called_once_with(7)
+
+    def test_only_unrelated_reports_until_the_deadline(self):
+        self.assertIsNone(self.exchange([b"other"], clock=iter([0.0, 0.5, 2.0]).__next__))
+
+    def test_no_access(self):
+        self.assertIsNone(self.exchange(open_error=PermissionError()))
+        self.close.assert_not_called()
+
+    def test_device_gone_while_writing(self):
+        self.assertIsNone(self.exchange(write_error=OSError(19, "No such device")))
+        self.close.assert_called_once_with(7)
+
+    def test_query_sends_a_frame_and_takes_the_reply_to_that_command(self):
+        with mock.patch.object(probe, "exchange", return_value=b"r") as exchange:
+            self.assertEqual(probe.query("/dev/hidraw4", probe.CMD_READ_FLASH, 0x000C, 8), b"r")
+        path, packet, is_reply, timeout = exchange.call_args.args
+        self.assertEqual((path, packet, timeout), ("/dev/hidraw4", probe.frame(8, 0x000C, 8), 1.0))
+        self.assertTrue(is_reply(flash_reply(A9_STAGES)))
+        self.assertFalse(is_reply(reply(probe.CMD_MOUSE_BATTERY, 80)))  # another command
+        self.assertFalse(is_reply(bytes([8, 8, 0])))  # too short
+
+    def test_via_query_sends_report_zero_and_takes_the_firmware_reply(self):
+        with mock.patch.object(probe, "exchange", return_value=b"r") as exchange:
+            self.assertEqual(probe.via_query("/dev/hidraw4"), b"r")
+        path, packet, is_reply, timeout = exchange.call_args.args
+        self.assertEqual(packet, bytes([0, 0x02, 0x96]) + bytes(30))
+        self.assertTrue(is_reply(VIA_FIRMWARE_V105))
+        self.assertFalse(is_reply(bytes([0x02, 0x96, 0x01]) + bytes(29)))  # a sub-command
+        self.assertFalse(is_reply(bytes([0x03, 0x96, 0x00]) + bytes(29)))  # a write's echo
 
 
 if __name__ == "__main__":

@@ -184,9 +184,10 @@ def read_flash(path, addr, length):
 
 
 def pairs(data, count):
-    """The values of `count` value/check pairs, or None unless every check byte
-    is right (the layout is not the one expected)."""
-    if data is None or len(data) < 2 * count:
+    """The values of `count` value/check pairs (read_flash returned at least
+    that many bytes), or None unless every check byte is right (the layout is
+    not the one expected)."""
+    if data is None:
         return None
     values = []
     for i in range(count):

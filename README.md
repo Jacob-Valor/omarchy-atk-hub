@@ -308,10 +308,11 @@ need it, because the probe uses only the standard library and runs on the
 system `python3` (3.11+).
 
 ```bash
-uv sync                                         # ruff, pinned in uv.lock
-uv run python -m unittest discover -s tests     # probe tests, no hardware needed
+uv sync                                         # ruff and coverage, pinned in uv.lock
+uv run coverage run -m unittest discover -s tests   # no hardware needed
+uv run coverage report                          # fails below 100% (lines and branches)
 uv run ruff check && uv run ruff format --check
-shellcheck -x install.sh tools/verify.sh tools/report.sh
+shellcheck -x install.sh tools/verify.sh tools/report.sh omarchy-plugin/jacob.atk-hub/setup/atk-hub-setup
 ```
 
 CI runs the same on Python 3.11 and 3.14.

@@ -21,8 +21,13 @@ jobs:
         run: shellcheck -x install.sh tools/verify.sh tools/report.sh omarchy-plugin/jacob.atk-hub/setup/atk-hub-setup
       - name: ruff
         run: uv run ruff check && uv run ruff format --check
-      - name: probe tests
-        run: uv run python -m unittest discover -s tests -v
+      - name: tests, 100% line and branch coverage
+        run: |
+          uv run coverage run -m unittest discover -s tests -v
+          uv run coverage report
+          # a file no test imports is not reported at all: require both
+          uv run coverage json -q -o "$RUNNER_TEMP/coverage.json"
+          jq -e '.files | has("tools/sync-devices.py") and has("omarchy-plugin/jacob.atk-hub/atk-hub-probe")' "$RUNNER_TEMP/coverage.json"
       - name: JSON is valid
         run: |
           for f in omarchy-plugin/jacob.atk-hub/setup/policies/*.json omarchy-plugin/jacob.atk-hub/manifest.json omarchy-plugin/jacob.atk-hub/i18n/*.json; do

@@ -5,17 +5,22 @@ vendors spread from shared objects, boot objects with spreads, receiver flags,
 group meta, and the placeholder usage page.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
+import runpy
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
-_spec = importlib.util.spec_from_file_location(
-    "sync_devices", os.path.join(os.path.dirname(__file__), "..", "tools", "sync-devices.py")
-)
+SYNC = os.path.join(os.path.dirname(__file__), "..", "tools", "sync-devices.py")
+_spec = importlib.util.spec_from_file_location("sync_devices", SYNC)
 sync = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sync)
 
@@ -143,6 +148,188 @@ class SanityTest(unittest.TestCase):
     def test_a_sharp_drop_is_refused(self):
         problems = sync.sanity_problems(self.devices(320), self.devices(381))
         self.assertTrue(any("shrank" in p for p in problems))
+
+
+# Mice: sensor and CID/MID inline or spread from a shared object, a model the hub
+# shows no battery for when wired, and a keyboard on the VIA interface.
+MICE = (
+    'var pq={sensor:n.PAW3950Ultra,mouseCidMid:"2,87"},'
+    "Mx=[{meta:{deviceType:ha.MOUSE,solutionProvider:ra.COMPX},filters:["
+    '{vendorId:14139,productId:4377,usagePage:65284,usage:2,custom:{name:"ATK A9 Ultra",...pq}},'
+    "{vendorId:14139,productId:4327,usagePage:65284,usage:2,"
+    'custom:{name:"VXE V3 NK",sensor:u.PAW3395,mouseCidMid:"5,1",noShowPower:!0}}]}];'
+)
+# Shapes the parser must survive: a group without meta, nothing to guess a kind
+# from, a boot object without productId, spreads nested too deep, a shared
+# object too big to be a device's, a productId outside any object, and a file
+# that ends mid-object.
+ODD = (
+    's1={...s2},s2={...s3},s3={...s4},s4={name:"Too Deep"},'
+    'Big={name:"Huge",pad:"' + "x" * 3000 + '"},'
+    "G=[{controller:X,filters:[{vendorId:14139,productId:20481,"
+    'custom:{...s1,...Big,title:"No Meta"},boot:{vendorId:14139}}]}];'
+)
+
+
+class MouseFieldsTest(unittest.TestCase):
+    def setUp(self):
+        self.devices = {d["id"]: d for d in sync.build_catalog([BUNDLE, MICE])}
+
+    def test_sensor_and_cid_mid_inline_or_spread(self):
+        a9, nk = self.devices["373b:1119"], self.devices["373b:10e7"]
+        self.assertEqual((a9["sensor"], a9["cidMid"]), ("PAW3950Ultra", "2,87"))
+        self.assertEqual((nk["sensor"], nk["cidMid"], nk["noShowPower"]), ("PAW3395", "5,1", True))
+        self.assertNotIn("noShowPower", a9)
+
+    def test_via_only_on_keyboards(self):
+        self.assertIs(self.devices["373b:11c0"]["via"], True)
+        self.assertNotIn("via", self.devices["373b:101b"])
+        self.assertNotIn("sensor", self.devices["373b:11c0"])
+
+
+class OddShapesTest(unittest.TestCase):
+    def test_odd_shapes(self):
+        sources = [ODD, "x?productId:7:0", "Tail={vendorId:14139,productId:20482"]
+        d = {d["id"]: d for d in sync.build_catalog(sources)}["373b:5001"]
+        # no meta, nothing before it: a generic device; the boot object names
+        # no product; neither the too-deep nor the too-big name is taken
+        self.assertEqual(
+            (d["name"], d["kind"], d["provider"], d["boot"]), ("No Meta", "device", "", [])
+        )
+
+
+class DownloadTest(unittest.TestCase):
+    HTML = '<script src="https://cdn.test/production/3.2.35/static/index-ab1.js"></script>'
+    FILES = {
+        # a.js is named twice before it is fetched: fetched once
+        "index-ab1.js": 'import("./a.js");import("./a.js");import("./b.js")',
+        "a.js": 'import("./b.js")',  # already queued: fetched once
+        "b.js": "B",
+    }
+
+    def fake_fetch(self, url):
+        self.fetched.append(url)
+        return self.HTML if url == sync.HUB else self.FILES[url.rsplit("/", 1)[1]]
+
+    def download(self, cache=None):
+        self.fetched = []
+        with (
+            mock.patch.object(sync, "fetch", self.fake_fetch),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            return sync.download_bundle(cache)
+
+    def test_crawls_every_chunk_once(self):
+        version, sources = self.download()
+        self.assertEqual(version, "3.2.35")
+        self.assertEqual(sorted(sources), sorted(self.FILES.values()))
+        self.assertEqual(len(self.fetched), 1 + len(self.FILES))
+
+    def test_cache_is_filled_then_used(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = self.download(Path(tmp))
+            self.assertEqual(sorted(os.listdir(tmp)), sorted(self.FILES))
+            self.assertEqual(self.download(Path(tmp)), first)
+            self.assertEqual(self.fetched, [sync.HUB])  # only the page itself
+
+    def test_changed_hub_page_stops(self):
+        self.HTML = "<html>new design</html>"
+        with self.assertRaises(SystemExit) as e:
+            self.download()
+        self.assertIn("no index-*.js", str(e.exception))
+
+    def test_fetch_sends_a_user_agent_and_decodes(self):
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = "héllo".encode()
+        with mock.patch.object(sync.urllib.request, "urlopen", return_value=response) as urlopen:
+            self.assertEqual(sync.fetch("https://hub.test/"), "héllo")
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://hub.test/")
+        self.assertIn("omarchy-atk-hub", request.get_header("User-agent"))
+        self.assertEqual(urlopen.call_args.kwargs, {"timeout": 60})
+
+
+class CommandTest(unittest.TestCase):
+    """tools/sync-devices.py's command line, writing into a temporary tree."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        paths = {
+            "ROOT": self.root,
+            "CATALOG": self.root / "devices.json",
+            "POLICY": self.root / "policy.json",
+            "POLICY_SHARED": self.root / "policy-shared.json",
+            "RULE": self.root / "71.rules",
+            "RULE_SHARED": self.root / "71-shared.rules",
+        }
+        for name, path in paths.items():
+            patcher = mock.patch.object(sync, name, path)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.downloads = []
+
+        def download(cache):
+            self.downloads.append(cache)
+            return "9.9", [BUNDLE, MICE]
+
+        patcher = mock.patch.object(sync, "download_bundle", download)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_sync(self, *args):
+        out = io.StringIO()
+        code = 0
+        with (
+            mock.patch.object(sys, "argv", ["sync-devices.py", *args]),
+            contextlib.redirect_stdout(out),
+        ):
+            try:
+                sync.main()
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue()
+
+    def test_a_list_failing_the_checks_is_not_written(self):
+        code, out = self.run_sync()
+        self.assertEqual(code, 1)
+        self.assertIn("not writing the fetched list", out)
+        self.assertFalse(sync.CATALOG.exists())
+
+    def test_force_writes_catalog_policies_and_rules(self):
+        cache = self.root / "cache"
+        code, out = self.run_sync("--force", "--cache", str(cache))
+        self.assertEqual((code, self.downloads), (0, [cache]))
+        self.assertTrue(cache.is_dir())
+        catalog = json.loads(sync.CATALOG.read_text())
+        self.assertEqual(catalog["hub"], "9.9")
+        self.assertIn(f"{len(catalog['devices'])} added, 0 removed", out)
+        for path in (sync.POLICY, sync.POLICY_SHARED, sync.RULE, sync.RULE_SHARED):
+            self.assertTrue(path.exists(), path)
+
+    def test_a_healthy_list_compares_with_the_previous_one(self):
+        self.run_sync("--force")
+        with mock.patch.object(sync, "sanity_problems", return_value=[]):
+            code, out = self.run_sync()
+        self.assertEqual(code, 0)
+        self.assertIn("0 added, 0 removed", out)
+
+    def test_check_finds_stale_files_until_rendered(self):
+        self.run_sync("--force")
+        sync.RULE.write_text("edited by hand\n")
+        sync.POLICY.unlink()
+        code, out = self.run_sync("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("71.rules is out of date", out)
+        self.assertIn("policy.json is out of date", out)
+        self.assertEqual(self.run_sync("--render")[0], 0)
+        self.assertEqual(self.run_sync("--check"), (0, ""))
+
+    def test_script_entry_point_checks_the_shipped_files(self):
+        with mock.patch.object(sys, "argv", [SYNC, "--check"]), self.assertRaises(SystemExit) as e:
+            runpy.run_path(SYNC, run_name="__main__")
+        self.assertEqual(e.exception.code, 0)
 
 
 if __name__ == "__main__":

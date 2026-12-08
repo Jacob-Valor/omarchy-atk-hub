@@ -10,7 +10,10 @@ requires-python = ">=3.11"
 dependencies = []
 
 [dependency-groups]
-dev = ["ruff>=0.14"]
+dev = [
+    "coverage>=7.6",
+    "ruff>=0.14",
+]
 # tools/preview/render.py: renders the panel with Omarchy's real shell code
 preview = ["pyside6-essentials>=6.8"]
 
@@ -24,3 +27,13 @@ extend-include = ["omarchy-plugin/jacob.atk-hub/atk-hub-probe"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+# The probe and the device-list generator are fully tested: CI fails below 100%.
+[tool.coverage.run]
+branch = true
+include = ["omarchy-plugin/jacob.atk-hub/atk-hub-probe", "tools/sync-devices.py"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = false
