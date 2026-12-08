@@ -42,6 +42,7 @@ SHOTS = {
     "flashing": ("flashing", "flashing", 2, 1),
     "empty": ("empty", "", 0, 0),
     "charging": ("charging", "", 2, 0),  # 15%, charging: no notification
+    "wired": ("wired", "", 2, 0),  # A9 Ultra on its cable
     "probe-broken": ("broken", "probeFailed", 0, 0),
 }
 # Console lines a shot is meant to print.

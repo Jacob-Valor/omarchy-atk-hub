@@ -16,6 +16,8 @@
   "receiver.battery": "Bateria do mouse",
   "receiver.pollingRate": "%1 Hz",
   "receiver.dpiStage": "nível de DPI %1",
+  "receiver.dpi": "%1 DPI",
+  "receiver.stage": "nível %1",
   "receiver.charging": "carregando",
   "notice.probeFailed": "Não foi possível ler o status dos dispositivos",
   "notice.probeFailedSub": "atk-hub-probe falhou — rode tools/verify.sh no repositório omarchy-atk-hub",

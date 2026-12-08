@@ -16,6 +16,8 @@
   "receiver.battery": "Maus-Akku",
   "receiver.pollingRate": "%1 Hz",
   "receiver.dpiStage": "DPI-Stufe %1",
+  "receiver.dpi": "%1 DPI",
+  "receiver.stage": "Stufe %1",
   "receiver.charging": "lädt",
   "notice.probeFailed": "Gerätestatus nicht lesbar",
   "notice.probeFailedSub": "atk-hub-probe fehlgeschlagen — tools/verify.sh im Repo omarchy-atk-hub ausführen",

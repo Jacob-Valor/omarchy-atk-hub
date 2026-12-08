@@ -49,6 +49,8 @@ ATK_VENDOR = "373b"  # ATK's own vendor ID; other vendors are shared with other 
 # The hub's 0xFF05 usage-page category (monitors, tablets, glasses, speakers...)
 # uses round placeholder product IDs with no hardware evidence; it is skipped.
 PLACEHOLDER_USAGE_PAGE = 0xFF05
+# VIA raw HID, which BITYUAN keyboards such as the ATK68 RX answer
+VIA_USAGE_PAGE, VIA_USAGE = 0xFF60, 0x61
 KINDS = {"KEYBOARD": "keyboard", "MOUSE": "mouse", "HEADSET": "headset", "KEYLINKER": "keylinker"}
 # Devices confirmed on hardware but missing from the hub's table.
 EXTRA = [
@@ -69,6 +71,8 @@ MAX_SHRINK = 0.10  # largest drop from the current list, as a fraction
 
 NUM = r"0x[0-9a-fA-F]+|\d+(?:\.\d+)?(?:e\d+)?"
 IDENT = r"[A-Za-z_$][\w$]*"
+LITERAL = rf'"[^"]*"|{NUM}|!0|!1'
+MEMBER = rf"{IDENT}\.\w+"  # an enum reference: n.PAW3950Ultra
 
 
 def to_int(literal):
@@ -145,19 +149,21 @@ class Bundle:
         i = bisect.bisect_left(self.def_pos.get(name, []), pos)
         return self.defs[name][i - 1][1] if i else ""
 
-    def field(self, body, key, pos, depth=0):
-        """Literal value of `key` in an object, following ...spreads."""
+    def field(self, body, key, pos, depth=0, value=LITERAL):
+        """Value of `key` in an object, following ...spreads: a literal, or with
+        value=MEMBER the member name of an enum reference (sensor:n.PAW3395)."""
         flat = top_level(body)
-        m = re.search(rf'(?<![\w$]){key}:("[^"]*"|{NUM}|!0|!1)', flat)
+        m = re.search(rf"(?<![\w$]){key}:({value})", flat)
         if m:
-            return m.group(1).strip('"')
-        value = None
+            found = m.group(1).strip('"')
+            return found.rpartition(".")[2] if value == MEMBER else found
+        found_value = None
         if depth < 3:
             for name in re.findall(rf"\.\.\.({IDENT})", flat):
-                found = self.field(self.var(name, pos), key, pos, depth + 1)
+                found = self.field(self.var(name, pos), key, pos, depth + 1, value)
                 if found is not None:
-                    value = found  # later spreads win, as in JavaScript
-        return value
+                    found_value = found  # later spreads win, as in JavaScript
+        return found_value
 
     def group_meta(self, start):
         """(deviceType, solutionProvider, exact) of the filter at start. exact:
@@ -223,6 +229,7 @@ class Bundle:
             if bpid is not None:
                 boot = f"{to_int(bvid):04x}:{to_int(bpid):04x}"
         usage_page = self.field(body, "usagePage", start)
+        usage = self.field(body, "usage", start)
         kind, provider, exact = self.group_meta(start)
         return {
             "id": f"{to_int(vid):04x}:{to_int(pid):04x}",
@@ -234,6 +241,16 @@ class Bundle:
             "is_boot": self.field(custom_body, "isBoot", start) == "!0",
             "boot": boot,
             "placeholder": usage_page is not None and to_int(usage_page) == PLACEHOLDER_USAGE_PAGE,
+            # mice: the sensor decides how DPI is stored; the CID/MID pair is how
+            # a receiver says which mouse it is paired with
+            "sensor": self.field(custom_body, "sensor", start, value=MEMBER),
+            "cid_mid": self.field(custom_body, "mouseCidMid", start),
+            "no_show_power": self.field(custom_body, "noShowPower", start) == "!0",
+            # keyboards answering VIA raw HID (usage page 0xFF60, usage 0x61)
+            "via": usage_page is not None
+            and to_int(usage_page) == VIA_USAGE_PAGE
+            and usage is not None
+            and to_int(usage) == VIA_USAGE,
         }
 
 
@@ -260,6 +277,10 @@ def build_catalog(sources):
                     "boot": set(),
                     "placeholder": True,
                     "is_boot": True,
+                    "sensors": collections.Counter(),
+                    "cid_mids": collections.Counter(),
+                    "no_show_power": False,
+                    "via": False,
                 },
             )
             for n in f["names"]:
@@ -278,6 +299,12 @@ def build_catalog(sources):
                 d["boot"].add(f["boot"])
             d["placeholder"] &= f["placeholder"]
             d["is_boot"] &= f["is_boot"]
+            if f["sensor"]:
+                d["sensors"][f["sensor"]] += 1
+            if f["cid_mid"]:
+                d["cid_mids"][f["cid_mid"]] += 1
+            d["no_show_power"] |= f["no_show_power"]
+            d["via"] |= f["via"]
 
     # A boot-mode entry of its own ("ATK Headset (Boot Mode)") that is also some
     # device's bootloader belongs to that device: the probe names it from there.
@@ -293,15 +320,23 @@ def build_catalog(sources):
             kind = KINDS.get(d["kinds"].most_common(1)[0][0], "device")
         else:
             kind = "device"
-        devices.append(
-            {
-                "id": dev_id,
-                "name": " / ".join(d["names"][:3]) or f"ATK device {dev_id}",
-                "kind": kind,
-                "provider": d["providers"].most_common(1)[0][0].lower() if d["providers"] else "",
-                "boot": sorted(d["boot"]),
-            }
-        )
+        device = {
+            "id": dev_id,
+            "name": " / ".join(d["names"][:3]) or f"ATK device {dev_id}",
+            "kind": kind,
+            "provider": d["providers"].most_common(1)[0][0].lower() if d["providers"] else "",
+            "boot": sorted(d["boot"]),
+        }
+        # only where the hub says so, to keep the catalog small
+        if d["sensors"]:
+            device["sensor"] = d["sensors"].most_common(1)[0][0]
+        if d["cid_mids"]:
+            device["cidMid"] = d["cid_mids"].most_common(1)[0][0]
+        if d["no_show_power"]:
+            device["noShowPower"] = True
+        if d["via"] and kind == "keyboard":
+            device["via"] = True
+        devices.append(device)
     known = {d["id"] for d in devices}
     devices += [dict(e, boot=[]) for e in EXTRA if e["id"] not in known]
     return sorted(devices, key=lambda d: d["id"])

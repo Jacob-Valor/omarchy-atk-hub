@@ -16,6 +16,8 @@
   "receiver.battery": "鼠标电量",
   "receiver.pollingRate": "%1 Hz",
   "receiver.dpiStage": "DPI 档位 %1",
+  "receiver.dpi": "%1 DPI",
+  "receiver.stage": "档位 %1",
   "receiver.charging": "充电中",
   "notice.probeFailed": "无法读取设备状态",
   "notice.probeFailedSub": "atk-hub-probe 运行失败 — 请在 omarchy-atk-hub 仓库中运行 tools/verify.sh",

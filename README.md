@@ -176,9 +176,10 @@ version / latest version.
 
 `omarchy-plugin/jacob.atk-hub/` is an [Omarchy](https://omarchy.org) bar widget.
 Click the bolt for a popup with one card per connected ATK device: its model
-name and kind, a status dot, and for CompX wireless receivers the receiver
-firmware, the mouse's firmware, its polling rate and DPI stage (e.g. "8000 Hz ·
-DPI stage 2/6"), and a battery bar that says when it is charging. Right-click opens
+name and kind, a status dot, keyboard firmware (VIA keyboards such as the ATK68
+RX), and for CompX mice, on their receiver or their cable, the mouse's model and
+firmware, its polling rate and DPI (e.g. "ATK A9 Ultra · 8000 Hz · 1600 DPI ·
+stage 2/6"), and a battery bar that says when it is charging. Right-click opens
 `hub.atk.pro` (as do the panel's buttons) through `omarchy-launch-webapp`, so it
 opens in a Chromium-based browser even when the default browser is Firefox,
 which has no WebHID. A banner at the top, and the bolt's urgent color, flag the one
@@ -213,19 +214,28 @@ the work and the others mirror it.
 | Show the mouse battery next to the bar icon | off | the lowest battery among connected receivers, like Omarchy's power widget |
 
 The probe recognises devices from `devices.json` and needs the ACLs from the
-udev rule. It only opens hidraw nodes of ATK devices and only sends commands to
-CompX receivers; other devices show name and state. Keyboard firmware cannot be
-read (its protocol is encrypted), so keyboard cards show no version rather than
-a guess; check it in the hub. Newest known mouse firmware per receiver is pinned
-in `LATEST_MOUSE_FW` in the probe; without an entry, no update is claimed.
+udev rule. It only opens hidraw nodes of ATK devices, and only sends read
+commands: to CompX receivers and mice, and to the VIA interface of VIA
+keyboards (found from its HID report descriptor; a keyboard's other interfaces
+are never written to). Other devices show name and state. Newest known mouse
+firmware per receiver is pinned in `LATEST_MOUSE_FW` in the probe; without an
+entry no update is claimed, and the firmware badge shows no ✓.
 
-The polling rate and DPI stage are read from the mouse's settings memory and
-charging from its battery reply, all read-only, following the CompX notes of
-[hrtz](https://github.com/azaek/hrtz/blob/main/docs/PROTOCOL.md). Each value in
-that memory carries a check byte; one that doesn't check out, or a code the
-notes don't list, is not shown rather than guessed. The DPI value itself (e.g.
-1600) is not shown: how it is stored depends on the mouse's sensor. These reads
-are not yet confirmed on real hardware; a charging mouse gets no low-battery
+What is read, and how it is decoded, follows hub.atk.pro's own code: the
+commands (receiver firmware `0x1D`, which mouse is paired `0x10`, battery
+`0x04`, settings memory `0x08`), versions in hex as the hub shows them, the
+mouse model and sensor from the CID/MID the receiver reports (looked up in
+`devices.json`, which `tools/sync-devices.py` fills from the hub), and the DPI
+formula of each sensor. The probe's DPI decoding gives the hub's results for
+every possible stage on the PAW3950Ultra (A9 Ultra), PAW3950/3395 family,
+CORE26K and PAW3955; sensors the hub decodes from lookup tables (PAW3311,
+PAW3315, PAW3395SE) show the DPI stage only. The memory layout follows
+[hrtz](https://github.com/azaek/hrtz/blob/main/docs/PROTOCOL.md). Every value in
+that memory carries a check byte; one that doesn't check out, or a code the hub
+doesn't list, is not shown rather than guessed. A mouse model is named only when
+its CID/MID fits one model. Keyboard battery is not shown: the hub doesn't read
+it either. These reads are not yet confirmed on real hardware
+(`tools/report.sh` collects what's needed); a charging mouse gets no low-battery
 notification.
 
 ## Updating firmware
@@ -288,7 +298,7 @@ keystrokes are captured too. Use another keyboard, or the mouse only.
 - [CachyOS thread](https://www.reddit.com/r/cachyos/comments/1vzpu7w/) —
   manual `setfacl` workaround (session-only; lost on replug).
 - [hrtz PROTOCOL.md](https://github.com/azaek/hrtz/blob/main/docs/PROTOCOL.md) —
-  CompX mouse protocol reference used to read the dongle's firmware version.
+  CompX mouse protocol notes; the memory layout used here.
 
 ## Development
 

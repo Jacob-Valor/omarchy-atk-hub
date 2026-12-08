@@ -210,16 +210,32 @@ Panel {
   function deviceSubtitle(d) {
     if (d.state === "bootloader") return strings.t("device.updateMode")
     const parts = [strings.t("kind." + d.kind)]
-    if (d.receiverFw !== "") parts.push(tr("receiver.firmware", d.receiverFw))
+    const firmware = d.receiverFw !== "" ? d.receiverFw : d.firmware
+    if (firmware) parts.push(tr("receiver.firmware", firmware))
     const lines = [parts.join(" · ")]
-    // what the mouse reports about itself, when the receiver could read it
+    // what the mouse reports about itself, when it could be read
     const mouse = []
+    if (d.mouseName) mouse.push(d.mouseName)
     if (d.pollingRate > 0) mouse.push(tr("receiver.pollingRate", Commons.I18n.formatNumber(d.pollingRate)))
-    if (d.dpiStages > 0) mouse.push(tr("receiver.dpiStage", d.dpiStage + "/" + d.dpiStages))
+    if (d.dpi > 0) {
+      const dpi = Commons.I18n.formatNumber(d.dpi)
+      mouse.push(tr("receiver.dpi", d.dpiY > 0 && d.dpiY !== d.dpi
+        ? dpi + "×" + Commons.I18n.formatNumber(d.dpiY) : dpi))
+      mouse.push(tr("receiver.stage", d.dpiStage + "/" + d.dpiStages))
+    } else if (d.dpiStages > 0) {
+      mouse.push(tr("receiver.dpiStage", d.dpiStage + "/" + d.dpiStages))
+    }
     if (mouse.length > 0) lines.push(mouse.join(" · "))
     // the hint gets its own line so it never wraps mid-phrase
     if (d.mouseState === "asleep") lines.push(strings.t("receiver.mouseAsleep"))
     return lines.join("\n")
+  }
+
+  // The mouse firmware badge: ✓ only when the newest version is known.
+  function firmwareBadge(d) {
+    if (d.mouseFw === "") return ""
+    if (d.mouseUpdate) return d.mouseFw + " ⬆"
+    return d.mouseLatestFw !== "" ? d.mouseFw + " ✓" : d.mouseFw
   }
 
   ShellIpc {
@@ -630,9 +646,9 @@ Panel {
               status: root.deviceStatus(modelData)
               title: modelData.name
               subtitle: root.deviceSubtitle(modelData)
-              badge: modelData.mouseFw !== ""
-                     ? modelData.mouseFw + (modelData.mouseUpdate ? " ⬆" : " ✓") : ""
-              badgeTone: modelData.mouseUpdate ? Commons.Color.warning : Commons.Color.accent
+              badge: root.firmwareBadge(modelData)
+              badgeTone: modelData.mouseUpdate ? Commons.Color.warning
+                : modelData.mouseLatestFw !== "" ? Commons.Color.accent : Commons.Color.muted
 
               BatteryRow {
                 visible: deviceCard.modelData.battery >= 0

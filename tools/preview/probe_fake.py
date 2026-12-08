@@ -21,11 +21,20 @@ _loader.exec_module(probe)
 KEYBOARD = "0003:0000373B:000011C0"
 BOOTLOADER = "0003:0000373B:00002177"
 DONGLE = "0003:0000373B:0000101B"
+A9_WIRED = "0003:0000373B:00001119"
 FOREIGN = "0003:0000046D:0000C52B"  # another brand's receiver: must be ignored
+# the keyboard's VIA interface (usage page 0xFF60, usage 0x61), and its answer
+# to the firmware question: V1.05
+VIA_DESCRIPTOR = bytes.fromhex("0660ff0961a1010962150026ff00950875088102c0")
+VIA_FIRMWARE = bytes([0x02, 0x96, 0x00, 0x00, 0x00, 0x01, 0x05]) + bytes(25)
 
 
 def reply(cmd, a, b=0):
     return bytes([8, cmd, 0, 0, 0, 2, a, b] + [0] * 9)
+
+
+def flash_reply(data):
+    return bytes([8, probe.CMD_READ_FLASH, 0, 0, 0, len(data)] + data + [0] * (11 - len(data)))
 
 
 def settings_reply(rate, stages, stage):
@@ -34,20 +43,30 @@ def settings_reply(rate, stages, stage):
     data = []
     for value in (rate, stages, stage):
         data += [value, (0x55 - value) & 0xFF]
-    return bytes([8, probe.CMD_READ_FLASH, 0, 0, 0, 6] + data + [0] * 5)
+    return flash_reply(data)
 
 
-def mouse(node, fw=None, battery=0, charging=0):
-    """Receiver replies; fw=None means the mouse is asleep. Awake, it reports
-    8000 Hz, DPI stage 2 of 6."""
-    replies = {
-        (node, probe.CMD_DONGLE_FW): reply(probe.CMD_DONGLE_FW, 2, 16),
-        (node, probe.CMD_MOUSE_ONLINE): reply(probe.CMD_MOUSE_ONLINE, 0 if fw is None else 1),
-    }
+def stage(x, y, ex):
+    return [x, y, ex, (0x55 - x - y - ex) & 0xFF]
+
+
+def mouse(node, fw=None, battery=0, charging=0, wired=False):
+    """CompX replies; fw=None means the mouse is asleep. Awake, it is an A9
+    Ultra at 8000 Hz on DPI stage 2 of 6, 1600 DPI (stage 1: 800)."""
+    replies = {}
+    if not wired:
+        replies[(node, probe.CMD_DONGLE_FW)] = reply(probe.CMD_DONGLE_FW, 0x02, 0x16)
+        replies[(node, probe.CMD_MOUSE_ONLINE)] = reply(
+            probe.CMD_MOUSE_ONLINE, 0 if fw is None else 1
+        )
     if fw is not None:
         replies[(node, probe.CMD_MOUSE_FW)] = reply(probe.CMD_MOUSE_FW, *fw)
         replies[(node, probe.CMD_MOUSE_BATTERY)] = reply(probe.CMD_MOUSE_BATTERY, battery, charging)
-        replies[(node, probe.CMD_READ_FLASH)] = settings_reply(0x40, 6, 1)
+        replies[(node, probe.CMD_WHO)] = reply(probe.CMD_WHO, 2, 87)
+        replies[(node, probe.CMD_READ_FLASH, 0x0000)] = settings_reply(0x40, 6, 1)
+        replies[(node, probe.CMD_READ_FLASH, 0x000C)] = flash_reply(
+            stage(79, 79, 0) + stage(159, 159, 0)
+        )
     return replies
 
 
@@ -77,6 +96,11 @@ SCENARIOS = {
     ),
     # added with omarchy plugin add, setup not run yet: no rule, no access
     "notsetup": ({"hidraw3": (KEYBOARD, NO_ACCESS), "hidraw4": (DONGLE, NO_ACCESS)}, {}),
+    # the A9 Ultra on its cable, charging
+    "wired": (
+        {"hidraw3": (KEYBOARD, RW), "hidraw6": (A9_WIRED, RW)},
+        mouse("hidraw6", (3, 1), 64, charging=1, wired=True),
+    ),
 }
 # scenarios without the udev rule installed
 NOT_SET_UP = {"notsetup"}
@@ -97,16 +121,26 @@ def main(name):
         os.makedirs(os.path.join(probe.SYSFS, node, "device"))
         with open(os.path.join(probe.SYSFS, node, "device", "uevent"), "w") as f:
             f.write(f"HID_ID={hid_id}\n")
+        if hid_id == KEYBOARD:  # its VIA interface
+            with open(os.path.join(probe.SYSFS, node, "device", "report_descriptor"), "wb") as f:
+                f.write(VIA_DESCRIPTOR)
         path = os.path.join(probe.DEV, node)
         open(path, "w").close()
         os.chmod(path, mode)
 
-    def fake_query(path, cmd, addr=0, length=0, timeout=1.0):
-        if not os.access(path, os.R_OK | os.W_OK):  # as os.open fails without the ACL
-            return None
-        return replies.get((os.path.basename(path), cmd))
+    def accessible(path):
+        return os.access(path, os.R_OK | os.W_OK)  # as os.open fails without the ACL
 
-    probe.query = fake_query
+    def fake_query(path, cmd, addr=0, length=0, timeout=1.0):
+        if not accessible(path):
+            return None
+        node = os.path.basename(path)
+        return replies.get((node, cmd, addr), replies.get((node, cmd)))
+
+    def fake_via_query(path, timeout=1.0):
+        return VIA_FIRMWARE if accessible(path) else None
+
+    probe.query, probe.via_query = fake_query, fake_via_query
     print(json.dumps(probe.probe()))
     return 0
 
