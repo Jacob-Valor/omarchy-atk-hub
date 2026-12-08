@@ -2,33 +2,32 @@ import QtQuick
 import qs.Commons as Commons
 
 // The ATK mark: the hub's lightning bolt, drawn with the exact path data from
-// the official ATK HUB logo (docs/atk-logo.svg, viewBox 0 0 32 32, #FF6900). Color follows the
-// bar's foreground (or alertColor when the widget is active) so the mark
-// rides the theme; the logo's own orange is the fallback ink.
+// the official ATK HUB logo (docs/atk-logo.svg, viewBox 0 0 32 32). Its color
+// comes only from the active Omarchy theme: the bar's foreground, or
+// alertColor (the theme's warning or urgent) when the widget needs attention.
 Item {
   id: root
 
   property bool active: false
   property color foreground: Commons.Color.foreground
   property color alertColor: Commons.Color.urgent
-  property color fallbackInk: "#FF6900"
 
-  // The glyph's own aspect is 1:1 on a 32-grid; the bar icon canvas is square.
-  width: 32
-  height: 32
+  // Drawn on the logo's 32-unit grid and scaled to whatever size the caller
+  // gives it (bar icon slot, panel hero).
+  implicitWidth: 32
+  implicitHeight: 32
 
   Canvas {
     id: mark
     anchors.fill: parent
     antialiasing: true
 
-    readonly property color ink: Commons.Color.foreground.a > 0
-      ? (root.active ? root.alertColor : root.foreground)
-      : root.fallbackInk
+    readonly property color ink: root.active ? root.alertColor : root.foreground
 
     onPaint: {
       const ctx = getContext("2d")
       ctx.reset()
+      ctx.scale(width / 32, height / 32)
       ctx.fillStyle = ink
 
       // Left sail — from the official path (mirror of the right one).

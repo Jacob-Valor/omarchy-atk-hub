@@ -211,6 +211,23 @@ shellcheck -x install.sh tools/verify.sh
 
 CI runs the same on Python 3.11 and 3.14.
 
+### Panel preview
+
+`tools/preview/render.py` renders the panel without Omarchy, using Omarchy's
+real shell code (`qs.Commons`, `qs.Ui`: colors, spacing, buttons, header) from
+a fresh clone of its repo, the system's current Omarchy theme (Omarchy's default
+palette where there is none), and the real probe on fake hardware. Only the
+Quickshell runtime and the Wayland popup window are stand-ins.
+
+```bash
+uv run --group preview tools/preview/render.py           # PNGs in preview-out/
+uv run --group preview tools/preview/render.py --check   # fail on any QML warning
+```
+
+`--check` fails on any QML warning or on a wrong banner/device count in any of
+six states (update, asleep, no access, update mode, empty, probe crash). CI runs
+it on every push and weekly, so a change in Omarchy's shell API shows up there.
+
 ## License
 
 MIT. No ATK binaries are redistributed; the policy files only name USB IDs.
