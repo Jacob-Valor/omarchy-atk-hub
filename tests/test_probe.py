@@ -309,6 +309,31 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(len(f), 17)
         self.assertEqual(sum(f) & 0xFF, 0x55)
 
+    def test_raw_dump_asks_only_read_only_questions(self):
+        self.add("hidraw3", KEYBOARD)  # not CompX: never asked
+        self.add("hidraw4", DONGLE)  # answers nothing: not the settings interface
+        self.add("hidraw5", DONGLE)
+        self.add("hidraw8", "0003:00003554:0000F58C")  # wired CompX mouse
+        self.replies = awake_mouse("hidraw5", (3, 1), 80)
+        self.replies.update(awake_mouse("hidraw8", (1, 2), 50))
+        del self.replies[("hidraw8", probe.CMD_DONGLE_FW)]  # a mouse has no receiver
+        lines = probe.raw_dump()
+        self.assertLessEqual(
+            {cmd for _, cmd, _, _ in self.calls}, READ_ONLY_COMMANDS | {probe.CMD_WHO}
+        )
+        self.assertNotIn("hidraw3", self.queried)
+        self.assertEqual(sum(node == "hidraw4" for node, *_ in self.calls), 2)
+        self.assertIn("hidraw4 373b:101b: not the settings interface", lines)
+        for node in ("hidraw5", "hidraw8"):
+            asked = [c for c in self.calls if c[0] == node]
+            self.assertEqual(len(asked), len(probe.RAW_READS))
+            # the DPI stages, 8 x 4 bytes from 0x0C
+            self.assertIn((node, probe.CMD_READ_FLASH, 0x000C, 8), asked)
+        self.assertIn(
+            "hidraw5 373b:101b cmd=0x12 addr=0x0000 len=0: 08 12 00 00 00 02 03 01" + " 00" * 9,
+            lines,
+        )
+
     def test_shipped_catalog_loads(self):
         probe.CATALOG = self._saved[2]
         devices, boots = probe.load_catalog()

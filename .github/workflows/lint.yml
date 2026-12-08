@@ -18,7 +18,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - name: shellcheck
-        run: shellcheck -x install.sh tools/verify.sh
+        run: shellcheck -x install.sh tools/verify.sh tools/report.sh
       - name: ruff
         run: uv run ruff check && uv run ruff format --check
       - name: probe tests

@@ -233,6 +233,37 @@ Firmware updates are always at your own risk — do not unplug during the flash.
 | Device not granted | Your PID is not in the policy — add it, restart the browser. |
 | Wrong language in the hub | Settings icon (top right) → English. |
 
+## Reporting a problem
+
+```bash
+tools/report.sh
+```
+
+writes `atk-hub-report.txt`: system and Omarchy versions, `tools/verify.sh`,
+the ATK hidraw nodes with their permissions, ACLs and udev tags, the installed
+plugin compared with the repo, the probe's output, and the shell log lines
+mentioning the plugin. It also includes `atk-hub-probe --raw`: what each CompX
+receiver and wired CompX mouse answers to every read-only question, in hex,
+including the DPI stages the panel doesn't decode yet. The script changes
+nothing and needs no sudo. Keep the mouse awake while it runs, then attach the
+file to an issue along with a screenshot of the open panel.
+
+### Capturing what the hub sends a keyboard
+
+Battery and firmware of keyboards such as the ATK68 RX use a protocol this
+project can't read yet. A USB capture of the hub reading them helps:
+
+```bash
+sudo pacman -S --needed wireshark-cli
+sudo modprobe usbmon
+lsusb -d 373b:                                # note the keyboard's Bus, e.g. 003
+sudo tshark -i usbmon3 -w atk68.pcapng        # usbmon<Bus number>
+```
+
+Open hub.atk.pro, wait until the keyboard's battery and firmware version show,
+then stop with Ctrl+C. **Don't type on that keyboard while capturing:**
+keystrokes are captured too. Use another keyboard, or the mouse only.
+
 ## Related work
 
 - [atk-hub-linux](https://github.com/GuilhermeDosSantosSantana/atk-hub-linux) —
@@ -252,10 +283,14 @@ system `python3` (3.11+).
 uv sync                                         # ruff, pinned in uv.lock
 uv run python -m unittest discover -s tests     # probe tests, no hardware needed
 uv run ruff check && uv run ruff format --check
-shellcheck -x install.sh tools/verify.sh
+shellcheck -x install.sh tools/verify.sh tools/report.sh
 ```
 
 CI runs the same on Python 3.11 and 3.14.
+
+Releases: bump `version` in `omarchy-plugin/jacob.atk-hub/manifest.json` and
+`pyproject.toml`, then push a tag `v<version>`. The release workflow checks the
+tag matches both and publishes a GitHub release with generated notes.
 
 ### Panel preview
 

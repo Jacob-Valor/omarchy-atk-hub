@@ -21,11 +21,14 @@
 # Only hidraw nodes of catalogued devices, or of ATK's own vendor ID, are ever
 # opened, and only CompX receivers are sent commands, all of them read-only
 # (firmware, online, battery, and reading the mouse's settings memory).
+# --raw prints the answers of CompX receivers and wired CompX mice to every
+# read-only question in hex instead, for bug reports (tools/report.sh).
 # Protocol: https://github.com/azaek/hrtz/blob/main/docs/PROTOCOL.md
 import glob
 import json
 import os
 import select
+import sys
 import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -183,9 +186,9 @@ def query_receiver(device, nodes):
         return
 
 
-def probe():
-    catalog, boots = load_catalog()
-    found = {}  # id -> (device dict, [dev paths])
+def discover(catalog, boots):
+    """{id: (device record, [hidraw paths])} for every connected ATK device."""
+    found = {}
     for path in sorted(glob.glob(os.path.join(SYSFS, "hidraw*"))):
         node = os.path.basename(path)
         ident = hid_id(node)
@@ -218,7 +221,12 @@ def probe():
                 [],
             )
         found[dev_id][1].append(os.path.join(DEV, node))
+    return found
 
+
+def probe():
+    catalog, boots = load_catalog()
+    found = discover(catalog, boots)
     nodes = [p for _, paths in found.values() for p in paths]
     access = "ok" if all(os.access(p, os.R_OK | os.W_OK) for p in nodes) else "denied"
 
@@ -235,5 +243,44 @@ def probe():
     }
 
 
+# --raw: every read-only question, answers in hex, for bug reports and for
+# decoding what the panel doesn't show yet (the DPI value per sensor).
+CMD_WHO = 0x10  # CID/MID: who made the mouse, which model
+RAW_READS = (
+    # receiver and mouse firmware first: an interface answering neither is not
+    # the settings channel, and is left alone
+    [(cmd, 0, 0) for cmd in (CMD_DONGLE_FW, CMD_MOUSE_FW, CMD_MOUSE_ONLINE, CMD_MOUSE_BATTERY)]
+    + [(CMD_WHO, 0, 0), (CMD_READ_FLASH, 0x0000, 10)]
+    # DPI stages, 8 x 4 bytes from 0x0C; a PAW3955 keeps 8 x 6 bytes from 0x1B00
+    + [(CMD_READ_FLASH, 0x000C + 8 * i, 8) for i in range(4)]
+    + [(CMD_READ_FLASH, 0x1B00 + 10 * i, 10) for i in range(5)]
+)
+
+
+def raw_dump():
+    """Lines of hex answers from every CompX device (receivers and wired mice)."""
+    catalog, boots = load_catalog()
+    lines = []
+    for device, paths in discover(catalog, boots).values():
+        if device["_provider"] != "compx":
+            continue
+        for path in paths:
+            node = os.path.basename(path)
+            answered = 0
+            for i, (cmd, addr, length) in enumerate(RAW_READS):
+                if i == 2 and not answered:
+                    lines.append(f"{node} {device['id']}: not the settings interface")
+                    break
+                reply = query(path, cmd, addr, length, timeout=0.5)
+                answered += reply is not None
+                answer = reply[:17].hex(" ") if reply else "no reply"
+                question = f"cmd=0x{cmd:02x} addr=0x{addr:04x} len={length}"
+                lines.append(f"{node} {device['id']} {question}: {answer}")
+    return lines
+
+
 if __name__ == "__main__":
-    print(json.dumps(probe()))
+    if sys.argv[1:] == ["--raw"]:
+        print("\n".join(raw_dump()) or "no CompX device connected")
+    else:
+        print(json.dumps(probe()))
