@@ -45,11 +45,17 @@ Then restart your browser once (policies are read at startup) and open
 <https://hub.atk.pro/>; devices appear with no chooser prompts.
 
 ```text
-usage: install.sh [--no-policy] [--uninstall]
+usage: install.sh [--no-policy] [--with-shared-ids] [--uninstall]
 ```
 
 `--no-policy` installs only the udev rule; you then click "Add Device" in the hub
 and pick each device once per browser profile.
+
+`--with-shared-ids` also grants two IDs that other hardware can carry too:
+`1fc9:0021` (NXP's generic USB bootloader: firmware updates of the ATK Duckbill
+ELITE and its 8k dongle-U) and `0c45:7040` (a Sonix ID: the ATK A87 PRO, and A87
+PRO/Ultra firmware updates). Only owners of those models need it; rerunning
+without it takes them away again.
 
 ## What it installs
 
@@ -81,29 +87,36 @@ the WebHID filter table inside hub.atk.pro's own JavaScript:
 
 | Kind | Devices |
 |---|---|
-| keyboards | 156 |
+| keyboards | 157 |
 | mice | 151 |
 | wireless receivers | 55 |
 | headsets | 13 |
 | Keylinker | 4 |
-| other | 2 |
 
-The policy lists all of them plus 122 bootloader IDs (503 IDs in total), so
-firmware updates never stop at a second chooser prompt.
+The policy lists all of them plus their bootloader IDs (501 IDs; 503 with
+`--with-shared-ids`), so firmware updates never stop at a second chooser prompt.
+A bootloader ID shared by several models (e.g. RS8 Neo and RS 63 Air) shows as
+all of them in the panel.
 
 - **Vendor `373b`** is ATK's own; the udev rule covers every device under it,
   including models newer than this list.
-- **Shared vendors** (`3554` CompX, `1a81` Holtek, `0c45` Sonix, `320f`,
-  `413d`, `0666`, `1fc9` NXP) are also used by other brands, so the rule only
-  names the exact ATK products under them.
+- **Shared vendors** (`3554` CompX, `1a81` Holtek, `320f`, `413d`, `0666`) are
+  also used by other brands, so the rule only names the exact ATK products
+  under them. The two IDs other hardware can carry exactly (`1fc9:0021`,
+  `0c45:7040`) are opt-in, see `--with-shared-ids` above.
 - The hub's monitor/tablet/glasses/speaker/webcam/dock/microphone entries use
   round placeholder IDs with no hardware evidence and are left out.
 
 Refresh the list when ATK ships new models:
 
 ```bash
-uv run tools/sync-devices.py    # fetches hub.atk.pro, rewrites devices.json, policy, rule
+uv run tools/sync-devices.py    # fetches hub.atk.pro, rewrites devices.json, policies, rules
 ```
+
+It refuses to write a list that looks broken, which is what a change in the
+hub's code would produce: one missing a hardware-verified device (`101b`,
+`1119`, `11c0`), with fewer than 300 devices, or more than 10% shorter than the
+current one. `--force` writes it anyway.
 
 ### Chromium notice
 
@@ -117,8 +130,8 @@ it.
 ./install.sh --uninstall
 ```
 
-removes the udev rule, every policy file listed above, and the Omarchy plugin,
-then reloads udev.
+removes the udev rules (including the opt-in one), every policy file listed
+above, and the Omarchy plugin, then reloads udev.
 
 ## Verification
 
@@ -148,7 +161,10 @@ firmware, the mouse's firmware and a battery bar. Right-click opens
 `hub.atk.pro`. A banner at the top, and the bolt's urgent color, flag the one
 thing that needs you, most urgent first: probe failure, missing device access
 (run `install.sh`), a device in update mode (don't unplug), or a newer mouse
-firmware.
+firmware. In the popup, j/k or the arrow keys walk the buttons, Enter presses
+one, R checks again, Esc closes. Colors, corners and fonts follow the active
+Omarchy theme; text follows the system language (English, Chinese, German,
+Portuguese; others fall back to English).
 
 `install.sh` copies it into `~/.config/omarchy/plugins/`; by hand:
 
@@ -157,13 +173,26 @@ mkdir -p ~/.config/omarchy/plugins
 cp -r omarchy-plugin/jacob.atk-hub ~/.config/omarchy/plugins/
 ```
 
-The status probe (`atk-hub-probe`, run from the plugin directory every 15 s)
-recognises devices from `devices.json`, and needs the ACLs from the udev rule.
-It only opens hidraw nodes of ATK devices and only sends commands to CompX
-receivers; other devices show name and state. Keyboard firmware cannot be read
-(its protocol is encrypted), so keyboard cards show no version rather than a
-guess; check it in the hub. Newest known mouse firmware per receiver is pinned in
-`LATEST_MOUSE_FW` in the probe; without an entry, no update is claimed.
+**When it looks.** The status probe (`atk-hub-probe`, in the plugin directory)
+runs when an ATK device is plugged in or removed (`udevadm monitor`), when the
+popup opens and then every 15 s while it stays open, and every 5 minutes in the
+background only for the battery warning. With several monitors one bar does
+the work and the others mirror it.
+
+**Settings** (Omarchy's widget settings):
+
+| Setting | Default | |
+|---|---|---|
+| Check interval while the panel is open | 15 s | 5–300 s |
+| Low-battery notification | on | at 20% and 10% (critical), once per drop, through `omarchy-notification-send` |
+| Hide the bar icon when no ATK device is connected | off | it reappears on plug-in |
+
+The probe recognises devices from `devices.json` and needs the ACLs from the
+udev rule. It only opens hidraw nodes of ATK devices and only sends commands to
+CompX receivers; other devices show name and state. Keyboard firmware cannot be
+read (its protocol is encrypted), so keyboard cards show no version rather than
+a guess; check it in the hub. Newest known mouse firmware per receiver is pinned
+in `LATEST_MOUSE_FW` in the probe; without an entry, no update is claimed.
 
 ## Updating firmware
 
@@ -224,9 +253,13 @@ uv run --group preview tools/preview/render.py           # PNGs in preview-out/
 uv run --group preview tools/preview/render.py --check   # fail on any QML warning
 ```
 
-`--check` fails on any QML warning or on a wrong banner/device count in any of
-six states (update, asleep, no access, update mode, empty, probe crash). CI runs
-it on every push and weekly, so a change in Omarchy's shell API shows up there.
+`--check` fails on any QML warning or a wrong banner/device count in any of six
+states (update, asleep, no access, update mode, empty, probe crash). Each shot
+runs two bars, as on two monitors, and also checks that only one hotplug
+watcher starts, that a hotplug event and the second bar's refresh both reach
+the probe, that the second bar mirrors the first, and that a 9% battery sends
+exactly one notification. CI runs it on every push and weekly, so a change in
+Omarchy's shell API shows up there.
 
 ## License
 

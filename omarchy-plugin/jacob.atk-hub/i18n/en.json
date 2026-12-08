@@ -24,5 +24,6 @@
   "notice.mouseUpdateSub": "Installed %1 · keep the mouse awake while flashing",
   "btn.updateInHub": "Update in hub ↗",
   "btn.openHub": "Open hub.atk.pro ↗",
-  "btn.recheck": "Re-check"
+  "btn.recheck": "Re-check",
+  "notify.lowBattery": "Mouse battery at %1%"
 }

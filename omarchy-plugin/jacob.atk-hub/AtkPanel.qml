@@ -1,11 +1,13 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "."
+import "Store.js" as Store
 
 // Bar widget + popup for ATK peripherals, built from Omarchy's own kit
 // (qs.Ui Button, PanelHero, KeyboardPanel, PanelKeyCatcher). `Button` below is
@@ -19,12 +21,34 @@ Panel {
   ipcTarget: "jacob.atk-hub"
   manageIpc: false   // the handler below answers the standard verbs plus refresh
 
-  // ---- device state (fed by the probe process) ----
+  // ---- device state: the leader's probe results, mirrored to every copy ----
   property bool probeOk: true
   property string access: "ok"   // ok | denied
   property var devices: []       // one entry per connected device, see atk-hub-probe
   property string lastProbe: ""
   property bool probePending: false
+  property bool permissionRetried: false
+  // set by Store.js: this copy runs the probe, watcher and notifications
+  property bool leading: false
+  // set by Store.js: the popup is open on some monitor
+  property bool anyPanelOpen: false
+
+  // ---- settings (manifest.json barWidget.schema) ----
+  readonly property int refreshIntervalSec:
+    Math.max(5, Math.min(300, Number(setting("refreshIntervalSec", 15)) || 15))
+  readonly property bool lowBatteryWarning: setting("lowBatteryWarning", true) === true
+  readonly property bool hideWhenEmpty: setting("hideWhenEmpty", false) === true
+  // With the popup closed, only the battery warning needs to look (hotplug
+  // events cover the rest), so that is the only background check.
+  readonly property int backgroundIntervalSec: 300
+  readonly property var batteryThresholds: [10, 20]
+
+  // ---- keyboard cursor: j/k or arrows walk the buttons, Enter presses ----
+  property bool cursorActive: false
+  property string cursorKey: "openHub"
+  readonly property var cursorKeys:
+    (notice === "mouseUpdate" ? ["update"] : []).concat(["openHub", "recheck"])
+  onCursorKeysChanged: if (cursorKeys.indexOf(cursorKey) < 0) cursorKey = cursorKeys[0]
 
   // The probe ships inside the plugin directory, next to this file.
   readonly property string probePath:
@@ -44,12 +68,66 @@ Panel {
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
+  visible: !hideWhenEmpty || devices.length > 0 || notice !== ""
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
+  // Registering may make this copy the leader, which starts the watcher and
+  // the first probe (onLeadingChanged).
+  Component.onCompleted: Store.register(root)
+  Component.onDestruction: Store.unregister(root)
+
+  onOpenedChanged: {
+    Store.setOpen(root, opened)
+    if (opened) {
+      cursorActive = false
+      cursorKey = cursorKeys[0]
+      Store.requestRefresh()
+    }
+  }
+
+  function syncFromStore(s) {
+    probeOk = s.probeOk
+    access = s.access
+    devices = s.devices
+    lastProbe = s.lastProbe
+  }
+
+  // Only the leader runs the probe; any other copy asks it to.
   function refresh() {
+    if (!leading) { Store.requestRefresh(); return }
     if (probeProc.running) { probePending = true; return }
     probeProc.running = true
+  }
+
+  function setCursor(key) {
+    cursorActive = true
+    cursorKey = key
+  }
+
+  function moveCursor(step) {
+    const i = Math.max(0, cursorKeys.indexOf(cursorKey))
+    cursorKey = cursorKeys[Math.max(0, Math.min(cursorKeys.length - 1, i + step))]
+  }
+
+  function activateCursor() {
+    switch (cursorKey) {
+    case "update": openHubFirmware(); break
+    case "openHub": openHub(); break
+    case "recheck": refresh(); break
+    }
+  }
+
+  function notifyLowBattery() {
+    if (!lowBatteryWarning) return
+    const alerts = Store.batteryAlerts(devices, batteryThresholds)
+    for (let i = 0; i < alerts.length; i++) {
+      const a = alerts[i]
+      Quickshell.execDetached([
+        "omarchy-notification-send", "--app-name", "ATK HUB", "-g", "󰂃",
+        "-u", a.level <= 10 ? "critical" : "normal",
+        tr("notify.lowBattery", a.device.battery), a.device.name])
+    }
   }
 
   // strings.t() with one %1 filled in. Until the catalog has loaded, t()
@@ -116,27 +194,74 @@ Panel {
     command: [root.probePath]
     stdout: StdioCollector {
       onStreamFinished: {
+        const next = { probeOk: true, access: "ok", devices: [], lastProbe: "" }
         try {
           const s = JSON.parse(text.trim())
-          root.access = s.access
-          root.devices = s.devices
-          root.probeOk = true
+          next.access = s.access
+          next.devices = s.devices
         } catch (e) {
           console.warn("jacob.atk-hub: unreadable probe output:", e)
-          root.probeOk = false
+          next.probeOk = false
         }
-        root.lastProbe = Qt.formatTime(new Date(), "HH:mm:ss")
+        next.lastProbe = Qt.formatTime(new Date(), "HH:mm:ss")
+        Store.publish(next)
+        root.notifyLowBattery()
+        // udev can grant the ACL a moment after the device appears: look once more
+        if (next.access === "denied" && !root.permissionRetried) {
+          root.permissionRetried = true
+          permissionRetry.restart()
+        } else if (next.access === "ok") {
+          root.permissionRetried = false
+        }
         if (root.probePending) { root.probePending = false; Qt.callLater(root.refresh) }
       }
     }
   }
 
+  // ---- when to look: on plug/unplug, while the popup is open, and (for the
+  // battery warning only) every few minutes in the background ----
+  Process {
+    id: hotplugWatch
+    property int failures: 0
+    command: ["udevadm", "monitor", "--udev", "--subsystem-match=hidraw"]
+    stdout: SplitParser {
+      // "UDEV  [123.456] add      /devices/.../hidraw/hidraw5 (hidraw)"
+      onRead: function(line) {
+        hotplugWatch.failures = 0
+        if (/\s(add|remove)\s/.test(line)) hotplugDebounce.restart()
+      }
+    }
+    // Restart a watcher that stopped, backing off to a minute if it keeps failing.
+    onExited: {
+      if (!root.leading) return
+      failures += 1
+      watchRestart.interval = Math.min(60000, 1000 * Math.pow(2, failures))
+      watchRestart.restart()
+    }
+  }
+
+  // A device brings several hidraw nodes at once: probe once the burst settles.
+  Timer { id: hotplugDebounce; interval: 500; onTriggered: root.refresh() }
+  Timer { id: permissionRetry; interval: 1500; onTriggered: root.refresh() }
+  Timer { id: watchRestart; onTriggered: if (root.leading) hotplugWatch.running = true }
+
   Timer {
-    interval: 15000
-    running: true
+    interval: root.refreshIntervalSec * 1000
+    running: root.leading && root.anyPanelOpen
     repeat: true
-    triggeredOnStart: true
     onTriggered: root.refresh()
+  }
+
+  Timer {
+    interval: root.backgroundIntervalSec * 1000
+    running: root.leading && root.lowBatteryWarning && !root.anyPanelOpen
+    repeat: true
+    onTriggered: root.refresh()
+  }
+
+  onLeadingChanged: {
+    hotplugWatch.running = leading
+    if (leading) refresh()
   }
 
   // ---- bar icon ----
@@ -207,7 +332,9 @@ Panel {
     property string subtitle
     property color tone: Commons.Color.warning
     property string actionText   // "" hides the button
+    property bool actionHasCursor: false
     signal action()
+    signal actionHovered()
     width: parent ? parent.width : 0
     implicitHeight: noticeColumn.implicitHeight + 2 * Style.space(10)
     radius: Style.cornerRadius
@@ -250,6 +377,8 @@ Panel {
         accent: noticeBox.tone
         bordered: true
         active: true
+        hasCursor: noticeBox.actionHasCursor
+        onHovered: function(on) { if (on) noticeBox.actionHovered() }
         onClicked: noticeBox.action()
       }
     }
@@ -386,6 +515,12 @@ Panel {
       anchors.fill: parent
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
+      // the first key shows the cursor where it is; later keys move it
+      onMoveRequested: function(dx, dy) {
+        if (!root.cursorActive) { root.cursorActive = true; return }
+        root.moveCursor(dx + dy)
+      }
+      onActivateRequested: if (root.cursorActive) root.activateCursor()
       onTextKey: function(text) { if (text === "r" || text === "R") root.refresh() }
 
       Flickable {
@@ -420,6 +555,8 @@ Panel {
             subtitle: root.noticeSubtitle()
             tone: root.noticeIsError ? Commons.Color.urgent : Commons.Color.warning
             actionText: root.notice === "mouseUpdate" ? strings.t("btn.updateInHub") : ""
+            actionHasCursor: root.cursorActive && root.cursorKey === "update"
+            onActionHovered: root.setCursor("update")
             onAction: root.openHubFirmware()
           }
 
@@ -462,12 +599,16 @@ Panel {
             Button {
               text: strings.t("btn.openHub")
               bordered: true
+              hasCursor: root.cursorActive && root.cursorKey === "openHub"
+              onHovered: function(on) { if (on) root.setCursor("openHub") }
               onClicked: root.openHub()
             }
             Item { Layout.fillWidth: true }
             Button {
               text: strings.t("btn.recheck")
               bordered: true
+              hasCursor: root.cursorActive && root.cursorKey === "recheck"
+              onHovered: function(on) { if (on) root.setCursor("recheck") }
               onClicked: root.refresh()
             }
           }

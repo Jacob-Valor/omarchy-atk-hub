@@ -3,5 +3,5 @@ import QtQuick
 import Preview
 QtObject {
   function env(name) { return Bridge.env(name) }
-  function execDetached(cmd) {}
+  function execDetached(cmd) { Bridge.exec(cmd) }
 }

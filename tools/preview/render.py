@@ -31,14 +31,15 @@ OMARCHY_REPO = "https://github.com/omacom/omarchy.git"
 # PipeWire or input devices.
 UNUSED_SINGLETONS = ["AudioNodes", "InputDevices", "InputMethodState", "UntypedInput"]
 
-# name -> (probe scenario, expected banner, expected device count)
+# name -> (probe scenario, expected banner, expected device count, expected
+#          low-battery notifications; the flashing scenario's mouse is at 9%)
 SHOTS = {
-    "update": ("update", "mouseUpdate", 2),
-    "asleep": ("asleep", "", 2),
-    "denied": ("denied", "denied", 2),
-    "flashing": ("flashing", "flashing", 2),
-    "empty": ("empty", "", 0),
-    "probe-broken": ("broken", "probeFailed", 0),
+    "update": ("update", "mouseUpdate", 2, 0),
+    "asleep": ("asleep", "", 2, 0),
+    "denied": ("denied", "denied", 2, 0),
+    "flashing": ("flashing", "flashing", 2, 1),
+    "empty": ("empty", "", 0, 0),
+    "probe-broken": ("broken", "probeFailed", 0, 0),
 }
 # Console lines a shot is meant to print.
 EXPECTED_LOGS = {"probe-broken": ["unreadable probe output"]}
@@ -56,6 +57,11 @@ Window {{
     objectName: "atkPanel"
     x: 16; y: 3
     Component.onCompleted: panel.open()
+  }}
+  // a second bar, as on a second monitor: must mirror the first, not probe
+  Plugin.AtkPanel {{
+    objectName: "atkPanel2"
+    x: 1000; y: 3
   }}
 }}
 """
@@ -104,12 +110,21 @@ def render_one(shot, work, out):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.environ["QT_QUICK_BACKEND"] = "software"
     import shiboken6
-    from PySide6.QtCore import QObject, QTimer, QtMsgType, QUrl, Slot, qInstallMessageHandler
+    from PySide6.QtCore import (
+        QMetaObject,
+        QObject,
+        QTimer,
+        QtMsgType,
+        QUrl,
+        Slot,
+        qInstallMessageHandler,
+    )
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterSingletonInstance
     from PySide6.QtQuick import QQuickWindow
 
-    scenario, want_notice, want_count = SHOTS[shot]
+    scenario, want_notice, want_count, want_notifications = SHOTS[shot]
+    probe_runs, watchers, notifications = [], [], []
 
     class Bridge(QObject):
         @Slot(str, result=str)
@@ -127,13 +142,29 @@ def render_one(shot, work, out):
         def run(self, cmd):
             cmd = [str(c) for c in cmd]
             if cmd and cmd[0].endswith("/atk-hub-probe"):
+                probe_runs.append(cmd)
                 r = subprocess.run(
                     [sys.executable, str(HERE / "probe_fake.py"), scenario],
                     capture_output=True,
                     text=True,
                 )
                 return {"stdout": r.stdout, "code": r.returncode}
+            if cmd and cmd[0] == "udevadm":
+                watchers.append(cmd)
+                # what `udevadm monitor` prints when a device is plugged in
+                return {
+                    "stdout": "monitor will print the received events for:\n"
+                    "UDEV - the event which udev sends out after rule processing\n\n"
+                    "UDEV  [5312.120117] add      /devices/pci0000:00/0000:00:14.0/usb1/"
+                    "1-3/1-3:1.2/0003:373B:101B.0007/hidraw/hidraw5 (hidraw)\n",
+                    "code": 0,
+                }
             return {"stdout": "", "code": 127}  # hyprctl & co.: not available here
+
+        @Slot("QVariantList")
+        def exec(self, cmd):
+            if cmd and str(cmd[0]) == "omarchy-notification-send":
+                notifications.append([str(c) for c in cmd])
 
     logs = []
 
@@ -160,18 +191,35 @@ def render_one(shot, work, out):
         root = engine.rootObjects()[0]
         win = shiboken6.wrapInstance(shiboken6.getCppPointer(root)[0], QQuickWindow)
 
+        def poke():
+            # the second bar asks for a refresh: the leader probes, again
+            QMetaObject.invokeMethod(root.findChild(QObject, "atkPanel2"), "refresh")
+            QTimer.singleShot(600, finish)
+
         def finish():
             win.grabWindow().save(str(out / f"{shot}.png"))
             panel = root.findChild(QObject, "atkPanel")
+            mirror = root.findChild(QObject, "atkPanel2")
             notice = panel.property("notice")
             count = len(panel.property("devices").toVariant())
             if notice != want_notice:
                 problems.append(f"banner {notice!r}, expected {want_notice!r}")
             if count != want_count:
                 problems.append(f"{count} devices, expected {want_count}")
+            if len(mirror.property("devices").toVariant()) != count:
+                problems.append("second bar does not mirror the first")
+            if len(watchers) != 1:
+                problems.append(f"{len(watchers)} hotplug watchers started, expected 1")
+            # startup, the hotplug event, and the second bar's refresh
+            if len(probe_runs) < 3:
+                problems.append(f"{len(probe_runs)} probe runs, expected 3")
+            if len(notifications) != want_notifications:
+                problems.append(
+                    f"{len(notifications)} notifications, expected {want_notifications}"
+                )
             app.quit()
 
-        QTimer.singleShot(900, finish)
+        QTimer.singleShot(900, poke)
         app.exec()
     expected = EXPECTED_LOGS.get(shot, [])
     problems += [m for m in logs if not any(e in m for e in expected)]

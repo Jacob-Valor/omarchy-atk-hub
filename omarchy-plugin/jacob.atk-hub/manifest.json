@@ -4,6 +4,7 @@
   "name": "ATK HUB",
   "version": "0.1.0",
   "author": "jacob",
+  "license": "MIT",
   "description": "ATK peripherals status and hub.atk.pro launcher",
   "kinds": [
     "bar-widget"
@@ -13,9 +14,37 @@
   },
   "barWidget": {
     "displayName": "ATK HUB",
-    "description": "ATK peripherals status and hub.atk.pro launcher",
-    "category": "Tools",
+    "description": "Status, battery and firmware of ATK keyboards, mice and receivers; opens hub.atk.pro.",
+    "category": "Status",
     "allowMultiple": false,
-    "defaultSection": "right"
+    "defaultSection": "right",
+    "defaults": {
+      "refreshIntervalSec": 15,
+      "lowBatteryWarning": true,
+      "hideWhenEmpty": false
+    },
+    "schema": [
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Check interval while the panel is open (seconds)",
+        "min": 5,
+        "max": 300,
+        "step": 5,
+        "defaultValue": 15
+      },
+      {
+        "key": "lowBatteryWarning",
+        "type": "boolean",
+        "label": "Notify at 20% and 10% mouse battery (checks every 5 minutes)",
+        "defaultValue": true
+      },
+      {
+        "key": "hideWhenEmpty",
+        "type": "boolean",
+        "label": "Hide the bar icon when no ATK device is connected",
+        "defaultValue": false
+      }
+    ]
   }
 }
