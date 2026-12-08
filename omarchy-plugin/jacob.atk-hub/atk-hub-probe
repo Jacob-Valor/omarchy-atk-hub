@@ -1,105 +1,158 @@
 #!/usr/bin/env python3
-# ATK device probe for the jacob.atk-hub omarchy panel.
-# Emits one JSON object with the full panel state:
-#   keyboardState : connected | missing
+# ATK device probe for the jacob.atk-hub Omarchy panel.
+# Prints one JSON object:
+#   access        : ok | denied   (denied = an ATK node exists but is not rw
+#                                  for this user: udev rule/ACL missing)
+#   keyboardState : connected | bootloader | missing
+#   keyboardName  : model name ("ATK 68 RX"), "" if no keyboard
+#   dongleState   : present | missing
 #   mouseState    : awake | asleep
-#   mouseFw       : "V3.01" | ""
-#   dongleFw      : "V2.16" | ""
-#   mouseBattery  : "80%" | ""
-#   keyboardFw    : "V2.10" | ""   (read from the hub cache; protocol is encrypted)
-#   updateAvailable : bool
-# updateAvailable is computed against the versions ATK ships in its cloud list,
-# pinned here — bump when ATK publishes a new one.
-import os, time, select, json, glob
+#   mouseFw, mouseLatestFw, dongleFw : "V3.01" | ""  ("" = not readable)
+#   mouseBattery  : 0-100, or -1 when not readable
+#   mouseUpdate, updateAvailable : bool
+# Keyboard firmware is not reported: its protocol is encrypted.
+# Only hidraw nodes whose HID_ID matches a known ATK PID are ever opened.
+import glob
+import json
+import os
+import select
+import time
 
-LATEST = {"keyboard": "2.10", "mouse": "3.01", "dongle": "2.16"}
+SYSFS = "/sys/class/hidraw"
+DEV = "/dev"
+VENDOR = 0x373B
+DONGLE_PIDS = {0x101B}
+KEYBOARD_PIDS = {0x11C0: "ATK 68 RX"}  # pid -> model name
+BOOTLOADER_PIDS = {0x2177, 0x2178}  # keyboard while flashing
+# Newest mouse firmware in ATK's cloud list; bump when ATK publishes one.
+# The 0x101B receiver has no published update channel, so its version is
+# display-only.
+LATEST_MOUSE = (3, 1)
 
-keyboardFw = ""
-mouseFw = ""
-dongleFw = ""
-mouseBattery = ""
-keyboardState = "missing"
-mouseState = "asleep"
+CMD_DONGLE_FW = 0xB3
+CMD_MOUSE_ONLINE = 0x03
+CMD_MOUSE_BATTERY = 0x04
+CMD_MOUSE_FW = 0x12
 
-def fr(cmd, data=b''):
+
+def uevent(node):
+    """(vendor, product) from the node's uevent, or None."""
+    fields = {}
+    try:
+        with open(os.path.join(SYSFS, node, "device", "uevent")) as f:
+            for line in f:
+                key, _, value = line.rstrip("\n").partition("=")
+                fields[key] = value
+        _, vid, pid = fields["HID_ID"].split(":")
+        return int(vid, 16), int(pid, 16)
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def atk_nodes():
+    """[(dev path, pid)] for every ATK hidraw node."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(SYSFS, "hidraw*"))):
+        name = os.path.basename(path)
+        info = uevent(name)
+        if info and info[0] == VENDOR:
+            found.append((os.path.join(DEV, name), info[1]))
+    return found
+
+
+def frame(cmd, data=b""):
     f = bytearray(17)
     f[0] = 8
     f[1] = cmd
     f[5] = len(data)
-    f[6:6+len(data)] = data
+    f[6:6 + len(data)] = data
     f[16] = (0x55 - sum(f[:16])) & 0xFF
     return bytes(f)
 
-def query(path, cmd, data=b'', to=1.0):
+
+def query(path, cmd, timeout=1.0):
     try:
         fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
     except OSError:
         return None
     try:
-        os.write(fd, fr(cmd, data))
-        deadline = time.time() + to
-        while time.time() < deadline:
-            r, _, _ = select.select([fd], [], [], max(0.0, deadline - time.time()))
-            if not r:
+        os.write(fd, frame(cmd))
+        deadline = time.monotonic() + timeout
+        while (left := deadline - time.monotonic()) > 0:
+            ready, _, _ = select.select([fd], [], [], left)
+            if not ready:
                 return None
             try:
-                rep = os.read(fd, 64)
+                reply = os.read(fd, 64)
             except BlockingIOError:
                 continue
-            if rep and rep[0] == 8 and rep[1] == cmd:
-                return rep
+            if len(reply) > 7 and reply[0] == 8 and reply[1] == cmd:
+                return reply
         return None
     except OSError:
         return None
     finally:
         os.close(fd)
 
-def ver(reply):
-    if not reply or len(reply) < 8:
-        return None
-    return "%d.%02d" % (reply[6], reply[7])
 
-# ---- mouse over the 8K dongle (101B): CompX report 0x08 channel ----
-for node in ('/dev/hidraw1', '/dev/hidraw0', '/dev/hidraw2'):
-    dongle = query(node, 0xB3)
-    dv = ver(dongle)
-    if dv is None:
-        continue
-    dongleFw = "V" + dv
-    on = query(node, 0x03)
-    if on and on[6]:
-        mouseState = "awake"
-        mouse_fw = query(node, 0x12)
-        mv = ver(mouse_fw)
-        if mv:
-            mouseFw = "V" + mv
-        bat = query(node, 0x04)
-        if bat and len(bat) > 6:
-            mouseBattery = "%d%%" % bat[6]
-    break
+def version(reply):
+    return (reply[6], reply[7]) if reply else None
 
-# ---- keyboard (11C0): protocol is encrypted; the hub's own cloud list pins it ----
-kb = [p for p in glob.glob('/dev/hidraw*')
-      if os.path.exists('/sys/class/hidraw/' + os.path.basename(p) + '/device/uevent')
-      and '000011C0' in open('/sys/class/hidraw/' + os.path.basename(p) + '/device/uevent').read()]
-if kb:
-    keyboardState = "connected"
-    keyboardFw = "V" + LATEST["keyboard"]
 
-# dongle firmware has no published update channel on ATK's cloud (the
-# 0x101B receiver has an empty list under every tag), so it is excluded from
-# the update check — its version is display-only.
-updateAvailable = (
-    keyboardFw.replace("V", "") != LATEST["keyboard"]
-    or (mouseFw and mouseFw.replace("V", "") != LATEST["mouse"])
-)
+def fmt(ver):
+    return "V%d.%02d" % ver if ver else ""
 
-print(json.dumps({
-    "keyboardState": keyboardState,
-    "mouseState": mouseState,
-    "keyboardFw": keyboardFw,
-    "mouseFw": mouseFw,
-    "dongleFw": dongleFw,
-    "mouseBattery": mouseBattery,
-    "updateAvailable": updateAvailable,
-}))
+
+def probe():
+    nodes = atk_nodes()
+    keyboards = [pid for _, pid in nodes if pid in KEYBOARD_PIDS]
+    dongles = [path for path, pid in nodes if pid in DONGLE_PIDS]
+
+    if keyboards:
+        keyboard_state = "connected"
+    elif any(pid in BOOTLOADER_PIDS for _, pid in nodes):
+        keyboard_state = "bootloader"
+    else:
+        keyboard_state = "missing"
+
+    state = {
+        "access": "ok",
+        "keyboardState": keyboard_state,
+        "keyboardName": KEYBOARD_PIDS[keyboards[0]] if keyboards else "",
+        "dongleState": "present" if dongles else "missing",
+        "mouseState": "asleep",
+        "mouseFw": "",
+        "mouseLatestFw": fmt(LATEST_MOUSE),
+        "dongleFw": "",
+        "mouseBattery": -1,
+        "mouseUpdate": False,
+        "updateAvailable": False,
+    }
+
+    if any(not os.access(path, os.R_OK | os.W_OK) for path, _ in nodes):
+        state["access"] = "denied"
+
+    # The receiver exposes several hidraw interfaces; the CompX report-0x08
+    # channel is whichever one answers the firmware query.
+    for node in dongles:
+        dongle_fw = version(query(node, CMD_DONGLE_FW))
+        if dongle_fw is None:
+            continue
+        state["dongleFw"] = fmt(dongle_fw)
+        online = query(node, CMD_MOUSE_ONLINE)
+        if online and online[6]:
+            state["mouseState"] = "awake"
+            mouse_fw = version(query(node, CMD_MOUSE_FW))
+            state["mouseFw"] = fmt(mouse_fw)
+            state["mouseUpdate"] = mouse_fw is not None and mouse_fw < LATEST_MOUSE
+            battery = query(node, CMD_MOUSE_BATTERY)
+            if battery and battery[6] <= 100:
+                state["mouseBattery"] = battery[6]
+        break
+
+    state["updateAvailable"] = state["mouseUpdate"]
+    return state
+
+
+if __name__ == "__main__":
+    print(json.dumps(probe()))

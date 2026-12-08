@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "id": "jacob.atk-hub",
   "name": "ATK HUB",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "author": "jacob",
   "description": "ATK peripherals status and hub.atk.pro launcher",
   "kinds": [
     "bar-widget"
   ],
   "entryPoints": {
-    "barWidget": "Panel.qml"
+    "barWidget": "AtkPanel.qml"
   },
   "barWidget": {
     "displayName": "ATK HUB",

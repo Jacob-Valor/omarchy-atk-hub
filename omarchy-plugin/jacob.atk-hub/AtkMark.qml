@@ -63,12 +63,9 @@ Item {
       ctx.fill()
     }
 
+    // ink folds in theme colors and the active (update) state
+    onInkChanged: mark.requestPaint()
     onWidthChanged: mark.requestPaint()
     onHeightChanged: mark.requestPaint()
-    Connections {
-      target: Commons.Color
-      function onForegroundChanged() { mark.requestPaint() }
-      function onUrgentChanged() { mark.requestPaint() }
-    }
   }
 }
