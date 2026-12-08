@@ -24,6 +24,8 @@ for arg in "$@"; do
   esac
 done
 
+require_linux
+
 # Root work goes through $SUDO; user files are written as the invoking user so
 # nothing in $HOME ends up owned by root.
 if (( EUID == 0 )); then
@@ -42,9 +44,13 @@ as_user() {
 PLUGIN_DIR=""
 LEGACY_PROBE_LINK=""
 if [[ -n $TARGET_USER ]]; then
-  TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
-  if (( EUID == 0 )); then CONFIG_HOME="$TARGET_HOME/.config"
-  else CONFIG_HOME="${XDG_CONFIG_HOME:-$TARGET_HOME/.config}"; fi
+  if (( EUID == 0 )); then
+    TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+    CONFIG_HOME="$TARGET_HOME/.config"
+  else
+    TARGET_HOME="$HOME"
+    CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+  fi
   [[ -d $CONFIG_HOME/omarchy ]] && PLUGIN_DIR="$CONFIG_HOME/omarchy/plugins/$PLUGIN_ID"
   # older versions symlinked the probe into ~/.local/bin
   LEGACY_PROBE_LINK="$TARGET_HOME/.local/bin/atk-hub-probe"

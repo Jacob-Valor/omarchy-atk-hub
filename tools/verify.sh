@@ -4,6 +4,7 @@ set -euo pipefail
 
 # shellcheck source=lib/browsers.sh
 source "$(cd "$(dirname "$0")/.." && pwd)/lib/browsers.sh"
+require_linux
 
 PASS=0; FAIL=0
 ok()   { echo "PASS: $1"; PASS=$((PASS+1)); }
