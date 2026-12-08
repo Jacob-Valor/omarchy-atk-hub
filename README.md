@@ -164,6 +164,21 @@ Firmware updates are always at your own risk — do not unplug during the flash.
 - [hrtz PROTOCOL.md](https://github.com/azaek/hrtz/blob/main/docs/PROTOCOL.md) —
   CompX mouse protocol reference used to read the dongle's firmware version.
 
+## Development
+
+Python tooling is managed with [uv](https://docs.astral.sh/uv/); users never
+need it, because the probe uses only the standard library and runs on the
+system `python3` (3.11+).
+
+```bash
+uv sync                                         # ruff, pinned in uv.lock
+uv run python -m unittest discover -s tests     # probe tests, no hardware needed
+uv run ruff check && uv run ruff format --check
+shellcheck -x install.sh tools/verify.sh
+```
+
+CI runs the same on Python 3.11 and 3.14.
+
 ## License
 
 MIT. No ATK binaries are redistributed; the policy files only name USB IDs.

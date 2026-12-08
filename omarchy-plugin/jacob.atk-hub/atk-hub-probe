@@ -65,7 +65,7 @@ def frame(cmd, data=b""):
     f[0] = 8
     f[1] = cmd
     f[5] = len(data)
-    f[6:6 + len(data)] = data
+    f[6 : 6 + len(data)] = data
     f[16] = (0x55 - sum(f[:16])) & 0xFF
     return bytes(f)
 
@@ -100,7 +100,7 @@ def version(reply):
 
 
 def fmt(ver):
-    return "V%d.%02d" % ver if ver else ""
+    return f"V{ver[0]}.{ver[1]:02d}" if ver else ""
 
 
 def probe():

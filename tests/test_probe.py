@@ -2,6 +2,7 @@
 
 Run: python3 -m unittest discover -s tests
 """
+
 import importlib.machinery
 import importlib.util
 import os
@@ -11,13 +12,14 @@ import unittest
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the shipped plugin dir
 
-PROBE = os.path.join(os.path.dirname(__file__), "..", "omarchy-plugin",
-                     "jacob.atk-hub", "atk-hub-probe")
+PROBE = os.path.join(
+    os.path.dirname(__file__), "..", "omarchy-plugin", "jacob.atk-hub", "atk-hub-probe"
+)
 _loader = importlib.machinery.SourceFileLoader("atk_hub_probe", PROBE)
 probe = importlib.util.module_from_spec(importlib.util.spec_from_loader(_loader.name, _loader))
 _loader.exec_module(probe)
 
-FOREIGN = "0003:0000046D:0000C52B"     # Logitech receiver
+FOREIGN = "0003:0000046D:0000C52B"  # Logitech receiver
 DONGLE = "0003:0000373B:0000101B"
 KEYBOARD = "0003:0000373B:000011C0"
 BOOTLOADER = "0003:0000373B:00002177"
@@ -103,8 +105,9 @@ class ProbeTest(unittest.TestCase):
             ("hidraw4", probe.CMD_MOUSE_ONLINE): reply(probe.CMD_MOUSE_ONLINE, 0),
         }
         s = probe.probe()
-        self.assertEqual((s["dongleState"], s["mouseState"], s["dongleFw"]),
-                         ("present", "asleep", "V2.16"))
+        self.assertEqual(
+            (s["dongleState"], s["mouseState"], s["dongleFw"]), ("present", "asleep", "V2.16")
+        )
 
     def test_old_mouse_firmware_flags_update(self):
         # the receiver's second interface is the one that answers
