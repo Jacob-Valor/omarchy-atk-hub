@@ -56,6 +56,24 @@ refreshed weekly upstream); the widget itself never goes online.
 omarchy plugin update jacob.atk-hub
 ```
 
+If an update changes which files the plugin consists of (a rename such as
+`Panel.qml` → `AtkPanel.qml`), the running Omarchy shell can keep its cached
+listing of the plugin directory and refuse the new entry point:
+
+```text
+Plugin widget jacob.atk-hub failed: .../AtkPanel.qml: File name case mismatch
+```
+
+The widget then stays off the bar and reinstalling the plugin does not help.
+Run once:
+
+```bash
+omarchy-restart-shell
+```
+
+That is Qt's per-process QML directory cache, not plugin state: a fresh shell
+reads the directory again and loads the widget.
+
 ## Remove
 
 Remove the device access first (it lives in `/etc`), then the plugin:

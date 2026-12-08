@@ -267,6 +267,7 @@ Firmware updates are always at your own risk — do not unplug during the flash.
 | "Failed to open the device" in `chrome://device-log` | udev rule not reloaded — `sudo udevadm control --reload-rules && sudo udevadm trigger --action=change --subsystem-match=hidraw`. |
 | Device not granted | Your PID is not in the policy — add it, restart the browser. |
 | Wrong language in the hub | Settings icon (top right) → English. |
+| Bar widget missing; shell log says `Plugin widget jacob.atk-hub failed: ... File name case mismatch` | The shell cached the plugin directory before a file rename. `omarchy-restart-shell` (reinstalling does not clear it). |
 
 ## Reporting a problem
 
