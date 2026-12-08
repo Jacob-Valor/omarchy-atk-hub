@@ -82,9 +82,7 @@ Panel {
   function deviceSubtitle(d) {
     if (d.state === "bootloader") return strings.t("device.updateMode")
     const parts = [strings.t("kind." + d.kind)]
-    if (d.kind === "keyboard") parts.push(strings.t("keyboard.firmware"))
     if (d.receiverFw !== "") parts.push(strings.t("receiver.firmware").arg(d.receiverFw))
-    if (d.mouseState === "awake") parts.push(strings.t("receiver.mouseAwake"))
     if (d.mouseState === "asleep") parts.push(strings.t("receiver.mouseAsleep"))
     return parts.join(" · ")
   }
@@ -177,11 +175,13 @@ Panel {
     }
   }
 
-  // The banner's action: tinted in the banner's tone so it reads as the one
-  // thing to do; hover, press and keyboard focus each change it visibly.
+  // Panel button. tone tints the fill and border; the label always uses the
+  // text color so it stays readable on any theme. Hover, press and keyboard
+  // focus each change it visibly.
   component ToneButton: Button {
     id: toneButton
     property color tone: Commons.Color.warning
+    property real borderAlpha: 1
     leftPadding: Style.space(14)
     rightPadding: Style.space(14)
     topPadding: Style.space(7)
@@ -190,7 +190,7 @@ Panel {
     contentItem: Text {
       text: toneButton.text
       textFormat: Text.PlainText
-      color: toneButton.tone
+      color: Commons.Color.foreground
       font.pixelSize: Style.font.caption
       font.bold: true
       horizontalAlignment: Text.AlignHCenter
@@ -201,7 +201,8 @@ Panel {
       color: Qt.rgba(toneButton.tone.r, toneButton.tone.g, toneButton.tone.b,
                      toneButton.down ? 0.32 : toneButton.hovered ? 0.22 : 0.14)
       border.width: toneButton.visualFocus ? 2 : 1
-      border.color: toneButton.tone
+      border.color: Qt.rgba(toneButton.tone.r, toneButton.tone.g, toneButton.tone.b,
+                            toneButton.visualFocus ? 1 : toneButton.borderAlpha)
     }
   }
 
@@ -213,7 +214,7 @@ Panel {
     property string actionText   // "" hides the button
     signal action()
     width: parent ? parent.width : 0
-    implicitHeight: noticeColumn.implicitHeight + 2 * Style.space(12)
+    implicitHeight: noticeColumn.implicitHeight + 2 * Style.space(10)
     radius: Style.space(10)
     color: Qt.rgba(tone.r, tone.g, tone.b, 0.08)
     border.width: 1
@@ -223,7 +224,7 @@ Panel {
     // runs under the button
     ColumnLayout {
       id: noticeColumn
-      anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.space(12) }
+      anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.space(10) }
       spacing: Style.space(2)
       Text {
         Layout.fillWidth: true
@@ -239,11 +240,13 @@ Panel {
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText
         text: noticeBox.subtitle
-        color: Commons.Color.muted
+        // facts (installed version, what to do) use the text color, not muted
+        color: Commons.Color.foreground
+        opacity: 0.75
         font.pixelSize: Style.font.caption
       }
       ToneButton {
-        Layout.topMargin: Style.space(8)
+        Layout.topMargin: Style.space(6)
         visible: noticeBox.actionText !== ""
         text: noticeBox.actionText
         tone: noticeBox.tone
@@ -289,7 +292,8 @@ Panel {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: card.title
-            color: card.status === "off" ? Commons.Color.muted : Commons.Color.foreground
+            color: Commons.Color.foreground
+            opacity: card.status === "off" ? 0.6 : 1
             font.pixelSize: Style.font.body
           }
           Text {
@@ -297,7 +301,8 @@ Panel {
             wrapMode: Text.WordWrap
             textFormat: Text.PlainText
             text: card.subtitle
-            color: card.status === "warn" ? Commons.Color.warning : Commons.Color.muted
+            color: card.status === "warn" ? Commons.Color.warning : Commons.Color.foreground
+            opacity: card.status === "warn" ? 1 : 0.75
             font.pixelSize: Style.font.caption
           }
         }
@@ -334,7 +339,8 @@ Panel {
     Text {
       textFormat: Text.PlainText
       text: battery.label
-      color: Commons.Color.muted
+      color: Commons.Color.foreground
+      opacity: 0.75
       font.pixelSize: Style.font.caption
     }
     Rectangle {
@@ -388,7 +394,8 @@ Panel {
 
         Component {
           id: heroMarkComponent
-          AtkMark { width: 40; height: 40; active: root.notice !== "" }
+          // neutral: the bar bolt and the banner already carry the alert
+          AtkMark { width: 40; height: 40 }
         }
 
         Notice {
@@ -405,7 +412,8 @@ Panel {
           visible: root.devices.length === 0
           textFormat: Text.PlainText
           text: strings.t("panel.empty")
-          color: Commons.Color.muted
+          color: Commons.Color.foreground
+          opacity: 0.75
           font.pixelSize: Style.font.caption
         }
 
@@ -434,13 +442,17 @@ Panel {
         RowLayout {
           width: parent.width
           spacing: Style.space(8)
-          Button {
+          ToneButton {
             text: strings.t("btn.openHub")
+            tone: Commons.Color.foreground
+            borderAlpha: 0.3
             onClicked: root.openHub()
           }
           Item { Layout.fillWidth: true }
-          Button {
+          ToneButton {
             text: strings.t("btn.recheck")
+            tone: Commons.Color.foreground
+            borderAlpha: 0.3
             onClicked: root.refresh()
           }
         }

@@ -161,8 +161,8 @@ The status probe (`atk-hub-probe`, run from the plugin directory every 15 s)
 recognises devices from `devices.json`, and needs the ACLs from the udev rule.
 It only opens hidraw nodes of ATK devices and only sends commands to CompX
 receivers; other devices show name and state. Keyboard firmware cannot be read
-(its protocol is encrypted), so the widget says "check in hub" rather than
-guessing. Newest known mouse firmware per receiver is pinned in
+(its protocol is encrypted), so keyboard cards show no version rather than a
+guess; check it in the hub. Newest known mouse firmware per receiver is pinned in
 `LATEST_MOUSE_FW` in the probe; without an entry, no update is claimed.
 
 ## Updating firmware
