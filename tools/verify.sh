@@ -2,8 +2,8 @@
 # omarchy:summary=Verify ATK hidraw ACLs, udev rule and WebHID policy state
 set -euo pipefail
 
-# shellcheck source=lib/browsers.sh
-source "$(cd "$(dirname "$0")/.." && pwd)/lib/browsers.sh"
+# shellcheck source=lib/common.sh
+source "$(cd "$(dirname "$0")/.." && pwd)/lib/common.sh"
 require_linux
 
 PASS=0; FAIL=0

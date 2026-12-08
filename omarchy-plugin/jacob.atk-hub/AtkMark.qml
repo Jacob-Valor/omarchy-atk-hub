@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons as Commons
 
 // The ATK mark: the hub's lightning bolt, drawn with the exact path data from
-// the official ATK HUB logo (viewBox 0 0 32 32, #FF6900). Color follows the
+// the official ATK HUB logo (docs/atk-logo.svg, viewBox 0 0 32 32, #FF6900). Color follows the
 // bar's foreground (or the urgent color when the widget is active) so the mark
 // rides the theme; the logo's own orange is the fallback ink.
 Item {

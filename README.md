@@ -1,4 +1,4 @@
-# atk-hub
+# omarchy-atk-hub
 
 Make ATK gaming peripherals (keyboard + mouse + 8K dongle) fully manageable from
 Linux — including `hub.atk.pro` configuration and firmware updates in Chromium
@@ -56,6 +56,12 @@ and pick each device once per browser profile.
 | `/etc/udev/rules.d/71-atk-hidraw.rules` | `MODE=0660` + `TAG+=uaccess` for every `373b` hidraw node, so the logged-in seat user can open them. The `71-` prefix is deliberate: `uaccess` ACLs are applied by `73-seat-late.rules`, so a `99-` rule sets the tag too late and grants nothing. |
 | `<browser>/policies/managed/atk-webhid.json` | `WebHidAllowDevicesForUrls`: whitelists the known ATK PIDs for ATK's hub origins only. Includes bootloader PIDs so a firmware update never stalls waiting for a second grant. Installed only for browsers found on `PATH`: Chrome (`/etc/opt/chrome`), Chromium (`/etc/chromium`), Brave (`/etc/brave`), Edge (`/etc/opt/edge`). |
 | `~/.config/omarchy/plugins/jacob.atk-hub/` | The Omarchy bar widget, only if `~/.config/omarchy` exists. |
+
+### Other browsers
+
+For a Chromium-based browser the installer doesn't know, copy
+`policies/atk-webhid.json` into that browser's `policies/managed/` directory
+and restart it.
 
 ### Security notes
 

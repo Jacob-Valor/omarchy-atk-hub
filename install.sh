@@ -8,8 +8,8 @@
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=lib/browsers.sh
-source "$SRC/lib/browsers.sh"
+# shellcheck source=lib/common.sh
+source "$SRC/lib/common.sh"
 
 NO_POLICY=0
 UNINSTALL=0
@@ -103,7 +103,7 @@ else
   done
   if (( ${#installed[@]} == 1 )); then
     echo "warning: no supported browser found; WebHID policy not installed" >&2
-    echo "         (see policies/atk-webhid.chromium.md to place it by hand)" >&2
+    echo "         (see 'Other browsers' in README.md to place it by hand)" >&2
   fi
 fi
 

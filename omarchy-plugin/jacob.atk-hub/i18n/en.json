@@ -14,7 +14,7 @@
   "mouse.noReceiver": "no receiver connected",
   "mouse.battery": "Battery",
   "notice.probeFailed": "Couldn't read device status",
-  "notice.probeFailedSub": "atk-hub-probe failed — run tools/verify.sh",
+  "notice.probeFailedSub": "atk-hub-probe failed — run tools/verify.sh from the omarchy-atk-hub repo",
   "notice.denied": "No access to ATK devices",
   "notice.deniedSub": "Run ./install.sh, then replug the devices",
   "notice.flashing": "Keyboard in update mode",
