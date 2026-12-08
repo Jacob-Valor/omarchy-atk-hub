@@ -83,8 +83,9 @@ Panel {
     if (d.state === "bootloader") return strings.t("device.updateMode")
     const parts = [strings.t("kind." + d.kind)]
     if (d.receiverFw !== "") parts.push(strings.t("receiver.firmware").arg(d.receiverFw))
-    if (d.mouseState === "asleep") parts.push(strings.t("receiver.mouseAsleep"))
-    return parts.join(" · ")
+    const line = parts.join(" · ")
+    // the hint gets its own line so it never wraps mid-phrase
+    return d.mouseState === "asleep" ? line + "\n" + strings.t("receiver.mouseAsleep") : line
   }
 
   ShellIpc {
@@ -136,7 +137,11 @@ Panel {
 
   Component {
     id: atkMarkComponent
-    AtkMark { active: root.notice !== "" }
+    AtkMark {
+      active: root.notice !== ""
+      // same severity as the banner: warning for updates, urgent for errors
+      alertColor: root.noticeIsError ? Commons.Color.urgent : Commons.Color.warning
+    }
   }
 
   // ---- building blocks ----

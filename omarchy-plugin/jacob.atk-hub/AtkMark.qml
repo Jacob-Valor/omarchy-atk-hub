@@ -3,14 +3,14 @@ import qs.Commons as Commons
 
 // The ATK mark: the hub's lightning bolt, drawn with the exact path data from
 // the official ATK HUB logo (docs/atk-logo.svg, viewBox 0 0 32 32, #FF6900). Color follows the
-// bar's foreground (or the urgent color when the widget is active) so the mark
+// bar's foreground (or alertColor when the widget is active) so the mark
 // rides the theme; the logo's own orange is the fallback ink.
 Item {
   id: root
 
   property bool active: false
   property color foreground: Commons.Color.foreground
-  property color urgent: Commons.Color.urgent
+  property color alertColor: Commons.Color.urgent
   property color fallbackInk: "#FF6900"
 
   // The glyph's own aspect is 1:1 on a 32-grid; the bar icon canvas is square.
@@ -23,7 +23,7 @@ Item {
     antialiasing: true
 
     readonly property color ink: Commons.Color.foreground.a > 0
-      ? (root.active ? root.urgent : root.foreground)
+      ? (root.active ? root.alertColor : root.foreground)
       : root.fallbackInk
 
     onPaint: {
