@@ -177,6 +177,34 @@ Panel {
     }
   }
 
+  // The banner's action: tinted in the banner's tone so it reads as the one
+  // thing to do; hover, press and keyboard focus each change it visibly.
+  component ToneButton: Button {
+    id: toneButton
+    property color tone: Commons.Color.warning
+    leftPadding: Style.space(14)
+    rightPadding: Style.space(14)
+    topPadding: Style.space(7)
+    bottomPadding: Style.space(7)
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    contentItem: Text {
+      text: toneButton.text
+      textFormat: Text.PlainText
+      color: toneButton.tone
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      horizontalAlignment: Text.AlignHCenter
+      verticalAlignment: Text.AlignVCenter
+    }
+    background: Rectangle {
+      radius: Style.space(8)
+      color: Qt.rgba(toneButton.tone.r, toneButton.tone.g, toneButton.tone.b,
+                     toneButton.down ? 0.32 : toneButton.hovered ? 0.22 : 0.14)
+      border.width: toneButton.visualFocus ? 2 : 1
+      border.color: toneButton.tone
+    }
+  }
+
   component Notice: Rectangle {
     id: noticeBox
     property string title
@@ -185,40 +213,40 @@ Panel {
     property string actionText   // "" hides the button
     signal action()
     width: parent ? parent.width : 0
-    implicitHeight: noticeRow.implicitHeight + 2 * Style.space(12)
+    implicitHeight: noticeColumn.implicitHeight + 2 * Style.space(12)
     radius: Style.space(10)
     color: Qt.rgba(tone.r, tone.g, tone.b, 0.08)
     border.width: 1
     border.color: tone
 
-    RowLayout {
-      id: noticeRow
+    // text first, action on its own row: long or translated text never
+    // runs under the button
+    ColumnLayout {
+      id: noticeColumn
       anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Style.space(12) }
-      spacing: Style.space(10)
-      ColumnLayout {
+      spacing: Style.space(2)
+      Text {
         Layout.fillWidth: true
-        spacing: Style.space(2)
-        Text {
-          Layout.fillWidth: true
-          wrapMode: Text.WordWrap
-          textFormat: Text.PlainText
-          text: noticeBox.title
-          color: noticeBox.tone
-          font.pixelSize: Style.font.body
-          font.bold: true
-        }
-        Text {
-          Layout.fillWidth: true
-          wrapMode: Text.WordWrap
-          textFormat: Text.PlainText
-          text: noticeBox.subtitle
-          color: Commons.Color.muted
-          font.pixelSize: Style.font.caption
-        }
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: noticeBox.title
+        color: noticeBox.tone
+        font.pixelSize: Style.font.body
+        font.bold: true
       }
-      Button {
+      Text {
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
+        text: noticeBox.subtitle
+        color: Commons.Color.muted
+        font.pixelSize: Style.font.caption
+      }
+      ToneButton {
+        Layout.topMargin: Style.space(8)
         visible: noticeBox.actionText !== ""
         text: noticeBox.actionText
+        tone: noticeBox.tone
         onClicked: noticeBox.action()
       }
     }
