@@ -75,7 +75,11 @@ SCENARIOS = {
         {"hidraw3": (KEYBOARD, RW), "hidraw4": (DONGLE, RW)},
         mouse("hidraw4", (3, 1), 15, charging=1),
     ),
+    # added with omarchy plugin add, setup not run yet: no rule, no access
+    "notsetup": ({"hidraw3": (KEYBOARD, NO_ACCESS), "hidraw4": (DONGLE, NO_ACCESS)}, {}),
 }
+# scenarios without the udev rule installed
+NOT_SET_UP = {"notsetup"}
 
 
 def main(name):
@@ -86,6 +90,9 @@ def main(name):
     tmp = tempfile.mkdtemp()
     probe.SYSFS, probe.DEV = os.path.join(tmp, "sys"), os.path.join(tmp, "dev")
     os.makedirs(probe.DEV)
+    probe.RULE_INSTALLED = os.path.join(tmp, "71-atk-hidraw.rules")
+    if name not in NOT_SET_UP:
+        open(probe.RULE_INSTALLED, "w").close()
     for node, (hid_id, mode) in nodes.items():
         os.makedirs(os.path.join(probe.SYSFS, node, "device"))
         with open(os.path.join(probe.SYSFS, node, "device", "uevent"), "w") as f:

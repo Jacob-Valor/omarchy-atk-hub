@@ -133,17 +133,24 @@ class ProbeTest(unittest.TestCase):
             self.calls.append((node, cmd, addr, length))
             return self.replies.get((node, cmd))
 
-        self._saved = (probe.SYSFS, probe.DEV, probe.CATALOG, probe.query)
-        probe.SYSFS, probe.DEV, probe.CATALOG, probe.query = (
+        self.rule = os.path.join(self.tmp.name, "71-atk-hidraw.rules")
+        self._saved = (probe.SYSFS, probe.DEV, probe.CATALOG, probe.query, probe.RULE_INSTALLED)
+        probe.SYSFS, probe.DEV, probe.CATALOG, probe.query, probe.RULE_INSTALLED = (
             self.sysfs,
             self.dev,
             catalog,
             fake_query,
+            self.rule,
         )
 
     def tearDown(self):
-        probe.SYSFS, probe.DEV, probe.CATALOG, probe.query = self._saved
+        probe.SYSFS, probe.DEV, probe.CATALOG, probe.query, probe.RULE_INSTALLED = self._saved
         self.tmp.cleanup()
+
+    def test_access_set_up_follows_the_installed_rule(self):
+        self.assertIs(probe.probe()["accessSetUp"], False)
+        open(self.rule, "w").close()
+        self.assertIs(probe.probe()["accessSetUp"], True)
 
     def add(self, node, hid_id, mode=0o600):
         os.makedirs(os.path.join(self.sysfs, node, "device"))

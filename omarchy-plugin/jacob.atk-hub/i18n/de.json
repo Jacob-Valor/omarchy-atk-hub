@@ -20,7 +20,9 @@
   "notice.probeFailed": "Gerätestatus nicht lesbar",
   "notice.probeFailedSub": "atk-hub-probe fehlgeschlagen — tools/verify.sh im Repo omarchy-atk-hub ausführen",
   "notice.denied": "Kein Zugriff auf ATK-Geräte",
-  "notice.deniedSub": "./install.sh ausführen, dann die Geräte neu einstecken",
+  "notice.deniedSub": "Zugriff erneut einrichten, dann die Geräte neu einstecken",
+  "notice.notSetUp": "Gerätezugriff ist nicht eingerichtet",
+  "notice.notSetUpSub": "Panel und hub.atk.pro brauchen ihn — ein Schritt, fragt nach dem Passwort",
   "notice.flashing": "%1 im Update-Modus",
   "notice.flashingSub": "Nicht abziehen, bis der Hub fertig ist",
   "notice.mouseUpdate": "Maus-Firmware %1 verfügbar",
@@ -28,5 +30,6 @@
   "btn.updateInHub": "Im Hub aktualisieren ↗",
   "btn.openHub": "hub.atk.pro öffnen ↗",
   "btn.recheck": "Neu prüfen",
+  "btn.setUpAccess": "Zugriff einrichten",
   "notify.lowBattery": "Maus-Akku bei %1%"
 }

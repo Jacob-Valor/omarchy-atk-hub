@@ -20,7 +20,9 @@
   "notice.probeFailed": "无法读取设备状态",
   "notice.probeFailedSub": "atk-hub-probe 运行失败 — 请在 omarchy-atk-hub 仓库中运行 tools/verify.sh",
   "notice.denied": "无权访问 ATK 设备",
-  "notice.deniedSub": "请运行 ./install.sh，然后重新插拔设备",
+  "notice.deniedSub": "请重新设置访问权限，然后重新插拔设备",
+  "notice.notSetUp": "尚未设置设备访问权限",
+  "notice.notSetUpSub": "面板和 hub.atk.pro 都需要它 — 只需一步，需要输入密码",
   "notice.flashing": "%1 处于升级模式",
   "notice.flashingSub": "在 Hub 完成之前请勿拔出",
   "notice.mouseUpdate": "鼠标固件 %1 可用",
@@ -28,5 +30,6 @@
   "btn.updateInHub": "在 Hub 中升级 ↗",
   "btn.openHub": "打开 hub.atk.pro ↗",
   "btn.recheck": "重新检查",
+  "btn.setUpAccess": "设置访问权限",
   "notify.lowBattery": "鼠标电量 %1%"
 }

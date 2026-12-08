@@ -8,7 +8,7 @@
 var panels = []
 var openPanels = []
 var leader = null
-var state = { probeOk: true, access: "ok", devices: [], lastProbe: "" }
+var state = { probeOk: true, access: "ok", accessSetUp: true, devices: [], lastProbe: "" }
 // device id -> lowest battery threshold already notified for the current drop
 var warned = ({})
 

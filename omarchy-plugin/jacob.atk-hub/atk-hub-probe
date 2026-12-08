@@ -3,6 +3,7 @@
 # Prints one JSON object:
 #   access   : ok | denied   (denied = an ATK node exists but is not rw for
 #                             this user: udev rule/ACL missing)
+#   accessSetUp : bool       (the udev rule from setup/atk-hub-setup is installed)
 #   devices  : one entry per connected ATK device, sorted by kind and name:
 #     id, name, kind (keyboard | mouse | receiver | headset | keylinker | device)
 #     state       : connected | bootloader (being flashed)
@@ -34,6 +35,8 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 CATALOG = os.path.join(HERE, "devices.json")
 SYSFS = "/sys/class/hidraw"
+# installed by setup/atk-hub-setup; without it no ATK node is ever accessible
+RULE_INSTALLED = "/etc/udev/rules.d/71-atk-hidraw.rules"
 DEV = "/dev"
 ATK_VENDOR = 0x373B
 # Newest mouse firmware known per CompX receiver; bump when ATK publishes one.
@@ -238,6 +241,7 @@ def probe():
     devices.sort(key=lambda d: (KIND_ORDER.index(d["kind"]), d["name"]))
     return {
         "access": access,
+        "accessSetUp": os.path.exists(RULE_INSTALLED),
         "devices": devices,
         "updateAvailable": any(d["mouseUpdate"] for d in devices),
     }

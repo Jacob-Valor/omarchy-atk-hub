@@ -4,21 +4,21 @@
 #
 # Run as your user (`./install.sh`, escalates with sudo for /etc) or as
 # `sudo ./install.sh`; either way the Omarchy plugin lands in your home.
+# Device access (udev rule, WebHID policy) is set up by the plugin's own
+# setup/atk-hub-setup, which takes the same options.
 
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=lib/common.sh
-source "$SRC/lib/common.sh"
+PLUGIN_SRC="$SRC/omarchy-plugin/jacob.atk-hub"
+# shellcheck source=omarchy-plugin/jacob.atk-hub/setup/common.sh
+source "$PLUGIN_SRC/setup/common.sh"
 
-NO_POLICY=0
 UNINSTALL=0
-WITH_SHARED_IDS=0
 for arg in "$@"; do
   case "$arg" in
-    --no-policy) NO_POLICY=1 ;;
+    --no-policy|--with-shared-ids) ;;
     --uninstall) UNINSTALL=1 ;;
-    --with-shared-ids) WITH_SHARED_IDS=1 ;;
     -h|--help)
       echo "usage: install.sh [--no-policy] [--with-shared-ids] [--uninstall]"
       exit 0 ;;
@@ -28,14 +28,12 @@ done
 
 require_linux
 
-# Root work goes through $SUDO; user files are written as the invoking user so
+# The plugin goes to the invoking user's home, written as that user so
 # nothing in $HOME ends up owned by root.
 if (( EUID == 0 )); then
-  SUDO=()
   TARGET_USER="${SUDO_USER:-}"
   [[ $TARGET_USER == root ]] && TARGET_USER=""
 else
-  SUDO=(sudo)
   TARGET_USER="$USER"
 fi
 
@@ -58,83 +56,42 @@ if [[ -n $TARGET_USER ]]; then
   LEGACY_PROBE_LINK="$TARGET_HOME/.local/bin/atk-hub-probe"
 fi
 
-reload_udev() {
-  "${SUDO[@]}" udevadm control --reload-rules
-  "${SUDO[@]}" udevadm trigger --action=change --subsystem-match=hidraw
-}
-
 remove_legacy_link() {
   if [[ -n $LEGACY_PROBE_LINK && -L $LEGACY_PROBE_LINK ]]; then
     as_user rm -f "$LEGACY_PROBE_LINK"
   fi
 }
 
+# A plugin added with `omarchy plugin add` is a git checkout that Omarchy
+# updates itself; this installer leaves it alone.
+plugin_managed_by_omarchy() {
+  [[ -n $PLUGIN_DIR && -d $PLUGIN_DIR/.git ]]
+}
+
+# 1. udev rule + WebHID policy (root)
+"$PLUGIN_SRC/setup/atk-hub-setup" "$@"
+
 if (( UNINSTALL )); then
-  "${SUDO[@]}" rm -f "$RULE_DST" "$RULE_SHARED_DST"
-  for entry in "${BROWSER_POLICIES[@]}"; do
-    "${SUDO[@]}" rm -f "${entry#*:}/$POLICY_FILE"
-  done
-  reload_udev
-  [[ -n $PLUGIN_DIR ]] && as_user rm -rf "$PLUGIN_DIR"
+  if plugin_managed_by_omarchy; then
+    echo "plugin was added with omarchy plugin add; remove it with: omarchy plugin remove $PLUGIN_ID"
+  elif [[ -n $PLUGIN_DIR ]]; then
+    as_user rm -rf "$PLUGIN_DIR"
+  fi
   remove_legacy_link
-  echo "atk-hub removed (replug devices to drop leftover ACLs)"
   exit 0
 fi
 
-if [[ ! -e /sys/class/hidraw ]]; then
-  echo "no hidraw subsystem on this kernel; nothing to do" >&2
-  exit 1
-fi
-
-installed=()
-
-# 1. udev rule: hidraw nodes accessible to the logged-in seat user. IDs that
-#    other hardware also uses (rules/71-atk-hidraw-shared.rules) only on request;
-#    rerunning without --with-shared-ids takes them away again.
-"${SUDO[@]}" install -D -m 0644 "$SRC/rules/71-atk-hidraw.rules" "$RULE_DST"
-installed+=("$RULE_DST")
-if (( WITH_SHARED_IDS )); then
-  "${SUDO[@]}" install -D -m 0644 "$SRC/rules/71-atk-hidraw-shared.rules" "$RULE_SHARED_DST"
-  installed+=("$RULE_SHARED_DST")
-  policy_src="$SRC/policies/$POLICY_SHARED_SRC"
-else
-  "${SUDO[@]}" rm -f "$RULE_SHARED_DST"
-  policy_src="$SRC/policies/$POLICY_FILE"
-fi
-
-# 2. WebHID policy for every installed Chromium-based browser
-if (( NO_POLICY )); then
-  echo "policy skipped (--no-policy): click 'Add Device' in the hub and pick"
-  echo "each device once per browser profile"
-else
-  policies=0
-  for entry in "${BROWSER_POLICIES[@]}"; do
-    command -v "${entry%%:*}" >/dev/null || continue
-    dst="${entry#*:}/$POLICY_FILE"
-    "${SUDO[@]}" install -D -m 0644 "$policy_src" "$dst"
-    installed+=("$dst")
-    policies=$((policies + 1))
-  done
-  if (( policies == 0 )); then
-    echo "warning: no supported browser found; WebHID policy not installed" >&2
-    echo "         (see 'Other browsers' in README.md to place it by hand)" >&2
-  fi
-fi
-
-reload_udev
-
-# 3. Omarchy shell plugin (only if Omarchy's config dir exists)
-if [[ -n $PLUGIN_DIR ]]; then
+# 2. Omarchy shell plugin (only if Omarchy's config dir exists)
+if plugin_managed_by_omarchy; then
+  echo "plugin: added with omarchy plugin add; update it with: omarchy plugin update $PLUGIN_ID"
+elif [[ -n $PLUGIN_DIR ]]; then
   as_user mkdir -p "$(dirname "$PLUGIN_DIR")"
   as_user rm -rf "$PLUGIN_DIR"
-  as_user cp -r "$SRC/omarchy-plugin/$PLUGIN_ID" "$PLUGIN_DIR"
+  as_user cp -r "$PLUGIN_SRC" "$PLUGIN_DIR"
   remove_legacy_link
-  installed+=("$PLUGIN_DIR")
+  echo "plugin: $PLUGIN_DIR"
 fi
 
-echo
-echo "installed:"
-printf '  %s\n' "${installed[@]}"
 echo
 echo "ATK devices found (add any missing PID to the policy):"
 if command -v lsusb >/dev/null; then
@@ -142,5 +99,3 @@ if command -v lsusb >/dev/null; then
 else
   echo "  (lsusb not installed; run tools/verify.sh)"
 fi
-echo
-echo "restart your browser, then open https://hub.atk.pro/"

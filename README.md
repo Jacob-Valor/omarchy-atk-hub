@@ -32,6 +32,21 @@ the background, no drivers installed.
 
 ## Install
 
+On Omarchy, one command adds the bar widget:
+
+```bash
+omarchy plugin add https://github.com/Jacob-Valor/omarchy-atk-hub-plugin.git --enable
+```
+
+then click the bolt and **Set up access**: it opens a terminal that installs the
+udev rule and browser policy below and asks for your sudo password once. Same
+thing by hand: `~/.config/omarchy/plugins/jacob.atk-hub/setup/atk-hub-setup`
+(takes `--no-policy`, `--with-shared-ids` and `--uninstall`, as below). Update
+with `omarchy plugin update jacob.atk-hub`. The plugin repo is published from
+this one's `omarchy-plugin/jacob.atk-hub/` on every change.
+
+Anywhere else (or to install from a checkout):
+
 ```bash
 git clone https://github.com/Jacob-Valor/omarchy-atk-hub.git
 cd omarchy-atk-hub
@@ -39,7 +54,8 @@ cd omarchy-atk-hub
 ```
 
 `sudo ./install.sh` works too; the Omarchy plugin is still installed as (and
-owned by) the user who invoked sudo.
+owned by) the user who invoked sudo. A plugin added with `omarchy plugin add`
+is left alone: Omarchy updates it.
 
 Then restart your browser once (policies are read at startup) and open
 <https://hub.atk.pro/>; devices appear with no chooser prompts.
@@ -68,8 +84,8 @@ without it takes them away again.
 ### Other browsers
 
 For a Chromium-based browser the installer doesn't know, copy
-`policies/atk-webhid.json` into that browser's `policies/managed/` directory
-and restart it.
+`omarchy-plugin/jacob.atk-hub/setup/policies/atk-webhid.json` into that
+browser's `policies/managed/` directory and restart it.
 
 ### Security notes
 
@@ -166,14 +182,15 @@ DPI stage 2/6"), and a battery bar that says when it is charging. Right-click op
 `hub.atk.pro` (as do the panel's buttons) through `omarchy-launch-webapp`, so it
 opens in a Chromium-based browser even when the default browser is Firefox,
 which has no WebHID. A banner at the top, and the bolt's urgent color, flag the one
-thing that needs you, most urgent first: probe failure, missing device access
-(run `install.sh`), a device in update mode (don't unplug), or a newer mouse
-firmware. In the popup, j/k or the arrow keys walk the buttons, Enter presses
-one, R checks again, Esc closes. Colors, corners and fonts follow the active
-Omarchy theme; text follows the system language (English, Chinese, German,
-Portuguese; others fall back to English).
+thing that needs you, most urgent first: probe failure, device access not set
+up or not working (its **Set up access** button runs the plugin's
+`setup/atk-hub-setup` in Omarchy's floating terminal), a device in update mode
+(don't unplug), or a newer mouse firmware. In the popup, j/k or the arrow keys
+walk the buttons, Enter presses one, R checks again, Esc closes. Colors, corners
+and fonts follow the active Omarchy theme; text follows the system language
+(English, Chinese, German, Portuguese; others fall back to English).
 
-`install.sh` copies it into `~/.config/omarchy/plugins/`; by hand:
+`omarchy plugin add` or `install.sh` puts it in `~/.config/omarchy/plugins/`; by hand:
 
 ```bash
 mkdir -p ~/.config/omarchy/plugins

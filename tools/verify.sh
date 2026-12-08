@@ -3,8 +3,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=lib/common.sh
-source "$ROOT/lib/common.sh"
+# shellcheck source=omarchy-plugin/jacob.atk-hub/setup/common.sh
+source "$ROOT/omarchy-plugin/jacob.atk-hub/setup/common.sh"
 require_linux
 
 PASS=0; FAIL=0
@@ -30,7 +30,7 @@ fi
 # share an opt-in ID are not counted unless that opt-in is installed.
 rule_files=()
 for f in "$RULE_DST" "$RULE_SHARED_DST"; do [[ -f $f ]] && rule_files+=("$f"); done
-(( ${#rule_files[@]} )) || rule_files=("$ROOT/rules/71-atk-hidraw.rules")
+(( ${#rule_files[@]} )) || rule_files=("$ROOT/omarchy-plugin/jacob.atk-hub/setup/rules/71-atk-hidraw.rules")
 mapfile -t LISTED_IDS < <(sed -nE \
   's/.*idVendor\}=="([0-9a-f]{4})", ATTRS\{idProduct\}=="([0-9a-f]{4})".*/\1:\2/p' \
   "${rule_files[@]}")

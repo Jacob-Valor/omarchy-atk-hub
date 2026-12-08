@@ -24,6 +24,7 @@ Panel {
   // ---- device state: the leader's probe results, mirrored to every copy ----
   property bool probeOk: true
   property string access: "ok"   // ok | denied
+  property bool accessSetUp: true // the udev rule is installed
   property var devices: []       // one entry per connected device, see atk-hub-probe
   property string lastProbe: ""
   property bool probePending: false
@@ -51,12 +52,15 @@ Panel {
   property bool cursorActive: false
   property string cursorKey: "openHub"
   readonly property var cursorKeys:
-    (notice === "mouseUpdate" ? ["update"] : []).concat(["openHub", "recheck"])
+    (noticeAction !== "" ? [noticeAction] : []).concat(["openHub", "recheck"])
   onCursorKeysChanged: if (cursorKeys.indexOf(cursorKey) < 0) cursorKey = cursorKeys[0]
 
-  // The probe ships inside the plugin directory, next to this file.
-  readonly property string probePath:
-    decodeURIComponent(Qt.resolvedUrl("atk-hub-probe").toString().replace(/^file:\/\//, ""))
+  // The probe and the access setup ship inside the plugin directory.
+  function pluginFile(name) {
+    return decodeURIComponent(Qt.resolvedUrl(name).toString().replace(/^file:\/\//, ""))
+  }
+  readonly property string probePath: pluginFile("atk-hub-probe")
+  readonly property string setupPath: pluginFile("setup/atk-hub-setup")
 
   readonly property var flashing: devices.find(d => d.state === "bootloader")
   readonly property var outdated: devices.find(d => d.mouseUpdate)
@@ -64,11 +68,18 @@ Panel {
   // One banner at most, most urgent first.
   readonly property string notice:
     !probeOk ? "probeFailed"
+    : !accessSetUp ? "notSetUp"
     : access === "denied" ? "denied"
     : flashing ? "flashing"
     : outdated ? "mouseUpdate"
     : ""
-  readonly property bool noticeIsError: notice === "probeFailed" || notice === "denied"
+  readonly property bool noticeIsError:
+    notice === "probeFailed" || notice === "notSetUp" || notice === "denied"
+  // the banner's button, also first in the keyboard cursor's order
+  readonly property string noticeAction:
+    notice === "mouseUpdate" ? "update"
+    : notice === "notSetUp" || notice === "denied" ? "setup"
+    : ""
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -93,6 +104,7 @@ Panel {
   function syncFromStore(s) {
     probeOk = s.probeOk
     access = s.access
+    accessSetUp = s.accessSetUp
     devices = s.devices
     lastProbe = s.lastProbe
   }
@@ -115,11 +127,24 @@ Panel {
   }
 
   function activateCursor() {
-    switch (cursorKey) {
+    activate(cursorKey)
+  }
+
+  function activate(key) {
+    switch (key) {
     case "update": openHubFirmware(); break
+    case "setup": setUpAccess(); break
     case "openHub": openHub(); break
     case "recheck": refresh(); break
     }
+  }
+
+  // In Omarchy's floating terminal, so the sudo password prompt is visible.
+  // The udev reload it ends with makes the hotplug watcher look again.
+  function setUpAccess() {
+    Quickshell.execDetached([
+      "omarchy-launch-floating-terminal-with-presentation",
+      "bash '" + setupPath.replace(/'/g, "'\\''") + "'"])
   }
 
   function notifyLowBattery() {
@@ -158,6 +183,7 @@ Panel {
   function noticeTitle() {
     switch (notice) {
     case "probeFailed": return strings.t("notice.probeFailed")
+    case "notSetUp": return strings.t("notice.notSetUp")
     case "denied": return strings.t("notice.denied")
     case "flashing": return tr("notice.flashing", flashing.name)
     case "mouseUpdate": return tr("notice.mouseUpdate", outdated.mouseLatestFw)
@@ -168,6 +194,7 @@ Panel {
   function noticeSubtitle() {
     switch (notice) {
     case "probeFailed": return strings.t("notice.probeFailedSub")
+    case "notSetUp": return strings.t("notice.notSetUpSub")
     case "denied": return strings.t("notice.deniedSub")
     case "flashing": return strings.t("notice.flashingSub")
     case "mouseUpdate": return tr("notice.mouseUpdateSub", outdated.mouseFw)
@@ -210,10 +237,11 @@ Panel {
     command: [root.probePath]
     stdout: StdioCollector {
       onStreamFinished: {
-        const next = { probeOk: true, access: "ok", devices: [], lastProbe: "" }
+        const next = { probeOk: true, access: "ok", accessSetUp: true, devices: [], lastProbe: "" }
         try {
           const s = JSON.parse(text.trim())
           next.access = s.access
+          next.accessSetUp = s.accessSetUp !== false
           next.devices = s.devices
         } catch (e) {
           console.warn("jacob.atk-hub: unreadable probe output:", e)
@@ -576,10 +604,11 @@ Panel {
             title: root.noticeTitle()
             subtitle: root.noticeSubtitle()
             tone: root.noticeIsError ? Commons.Color.urgent : Commons.Color.warning
-            actionText: root.notice === "mouseUpdate" ? strings.t("btn.updateInHub") : ""
-            actionHasCursor: root.cursorActive && root.cursorKey === "update"
-            onActionHovered: root.setCursor("update")
-            onAction: root.openHubFirmware()
+            actionText: root.noticeAction === "update" ? strings.t("btn.updateInHub")
+              : root.noticeAction === "setup" ? strings.t("btn.setUpAccess") : ""
+            actionHasCursor: root.cursorActive && root.cursorKey === root.noticeAction
+            onActionHovered: root.setCursor(root.noticeAction)
+            onAction: root.activate(root.noticeAction)
           }
 
           Text {

@@ -18,13 +18,13 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
       - name: shellcheck
-        run: shellcheck -x install.sh tools/verify.sh tools/report.sh
+        run: shellcheck -x install.sh tools/verify.sh tools/report.sh omarchy-plugin/jacob.atk-hub/setup/atk-hub-setup
       - name: ruff
         run: uv run ruff check && uv run ruff format --check
       - name: probe tests
         run: uv run python -m unittest discover -s tests -v
       - name: JSON is valid
         run: |
-          for f in policies/*.json omarchy-plugin/jacob.atk-hub/manifest.json omarchy-plugin/jacob.atk-hub/i18n/*.json; do
+          for f in omarchy-plugin/jacob.atk-hub/setup/policies/*.json omarchy-plugin/jacob.atk-hub/manifest.json omarchy-plugin/jacob.atk-hub/i18n/*.json; do
             jq empty "$f"
           done

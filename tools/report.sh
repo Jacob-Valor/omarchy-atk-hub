@@ -4,8 +4,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=lib/common.sh
-source "$ROOT/lib/common.sh"
+# shellcheck source=omarchy-plugin/jacob.atk-hub/setup/common.sh
+source "$ROOT/omarchy-plugin/jacob.atk-hub/setup/common.sh"
 require_linux
 
 OUT="${1:-atk-hub-report.txt}"

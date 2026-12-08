@@ -20,7 +20,9 @@
   "notice.probeFailed": "Couldn't read device status",
   "notice.probeFailedSub": "atk-hub-probe failed — run tools/verify.sh from the omarchy-atk-hub repo",
   "notice.denied": "No access to ATK devices",
-  "notice.deniedSub": "Run ./install.sh, then replug the devices",
+  "notice.deniedSub": "Set up access again, then replug the devices",
+  "notice.notSetUp": "Device access isn't set up",
+  "notice.notSetUpSub": "The panel and hub.atk.pro need it — one step, asks for your password",
   "notice.flashing": "%1 in update mode",
   "notice.flashingSub": "Don't unplug it until the hub finishes",
   "notice.mouseUpdate": "Mouse firmware %1 available",
@@ -28,5 +30,6 @@
   "btn.updateInHub": "Update in hub ↗",
   "btn.openHub": "Open hub.atk.pro ↗",
   "btn.recheck": "Re-check",
+  "btn.setUpAccess": "Set up access",
   "notify.lowBattery": "Mouse battery at %1%"
 }

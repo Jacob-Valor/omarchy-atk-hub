@@ -11,6 +11,7 @@ often spread from shared objects ({...en, productId:4545}). This script
 downloads every bundle chunk, resolves those objects and writes:
 
   omarchy-plugin/jacob.atk-hub/devices.json        catalog the panel's probe reads
+and in omarchy-plugin/jacob.atk-hub/setup/, which atk-hub-setup installs:
   policies/atk-webhid.json                         WebHID policy (installed by default)
   policies/atk-webhid.with-shared-ids.json         ... plus SHARED_IDS (--with-shared-ids)
   rules/71-atk-hidraw.rules                        udev rule (installed by default)
@@ -35,11 +36,12 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CATALOG = ROOT / "omarchy-plugin" / "jacob.atk-hub" / "devices.json"
-POLICY = ROOT / "policies" / "atk-webhid.json"
-POLICY_SHARED = ROOT / "policies" / "atk-webhid.with-shared-ids.json"
-RULE = ROOT / "rules" / "71-atk-hidraw.rules"
-RULE_SHARED = ROOT / "rules" / "71-atk-hidraw-shared.rules"
+PLUGIN = ROOT / "omarchy-plugin" / "jacob.atk-hub"
+CATALOG = PLUGIN / "devices.json"
+POLICY = PLUGIN / "setup" / "policies" / "atk-webhid.json"
+POLICY_SHARED = PLUGIN / "setup" / "policies" / "atk-webhid.with-shared-ids.json"
+RULE = PLUGIN / "setup" / "rules" / "71-atk-hidraw.rules"
+RULE_SHARED = PLUGIN / "setup" / "rules" / "71-atk-hidraw-shared.rules"
 
 HUB = "https://hub.atk.pro/"
 HUB_ORIGINS = ["https://hub.atk.pro", "https://hub.atkgear.com", "https://v3-hub.atk.store"]

@@ -38,6 +38,7 @@ SHOTS = {
     "update": ("update", "mouseUpdate", 2, 0),
     "asleep": ("asleep", "", 2, 0),
     "denied": ("denied", "denied", 2, 0),
+    "not-set-up": ("notsetup", "notSetUp", 2, 0),  # added with omarchy plugin add
     "flashing": ("flashing", "flashing", 2, 1),
     "empty": ("empty", "", 0, 0),
     "charging": ("charging", "", 2, 0),  # 15%, charging: no notification
@@ -229,6 +230,17 @@ def render_one(shot, work, out):
             QMetaObject.invokeMethod(panel, "openHub")
             if launched != [["omarchy-launch-webapp", "https://hub.atk.pro/"]]:
                 problems.append(f"Open hub launched {launched}")
+            # Set up access: the plugin's own setup script, in Omarchy's terminal
+            QMetaObject.invokeMethod(panel, "setUpAccess")
+            setup = launched[-1]
+            script = setup[-1].removeprefix("bash '").removesuffix("'")
+            if setup[0] != "omarchy-launch-floating-terminal-with-presentation" or not (
+                script.endswith("/setup/atk-hub-setup") and Path(script).is_file()
+            ):
+                problems.append(f"Set up access launched {setup}")
+            action = panel.property("noticeAction")
+            if (action == "setup") != (want_notice in ("notSetUp", "denied")):
+                problems.append(f"banner button {action!r} for {want_notice!r}")
             app.quit()
 
         QTimer.singleShot(900, poke)
